@@ -1,0 +1,77 @@
+{
+  "info": {
+    "name": "StudyFlow User & Schedule Tests",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Register User",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"email\":\"test@studyflow.com\",\"passwordHash\":\"123456\",\"fullName\":\"Test Student\"}"
+        },
+        "url": "http://localhost:8080/api/users/register"
+      }
+    },
+    {
+      "name": "2. Login User",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"email\":\"test@studyflow.com\",\"passwordHash\":\"123456\"}"
+        },
+        "url": "http://localhost:8080/api/users/login"
+      }
+    },
+    {
+      "name": "3. Create Schedule 1",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"title\":\"1st Semester 2026\"}"
+        },
+        "url": "http://localhost:8080/api/users/1/schedules"
+      }
+    },
+    {
+      "name": "4. Create Schedule 2",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"title\":\"Exam Crunch Plan\"}"
+        },
+        "url": "http://localhost:8080/api/users/1/schedules"
+      }
+    },
+    {
+      "name": "5. Get User Schedules",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:8080/api/users/1/schedules"
+      }
+    },
+    {
+      "name": "6. Activate Schedule 1",
+      "request": {
+        "method": "PUT",
+        "url": "http://localhost:8080/api/schedules/1/activate"
+      }
+    },
+    {
+      "name": "7. Delete Schedule 2",
+      "request": {
+        "method": "DELETE",
+        "url": "http://localhost:8080/api/schedules/2"
+      }
+    }
+  ]
+}
