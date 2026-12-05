@@ -12,20 +12,20 @@
 ## How We Divided the Work (3-Person Team)
 We split the app into **3 independent parts** so nobody has to wait for someone else to finish before starting their work:
 
-### 1. Andrei — Accounts & Schedule Switcher (`User` & `Schedule`)
+### 1. Dave — Accounts & Schedule Switcher (`User` & `Schedule`)
 - **What this covers:** Registering, logging in, and creating, switching, or deleting schedules.
 - **Screens to build:**
     - Login & Register screen.
     - Top navigation bar where users switch between their saved schedules.
 
-### 2. Teammate 2 — Schedule Upload & AI Reader (`SubmittedSchedule` & `AIOCRPipeline`)
+### 2. Aljun — Schedule Upload & AI Reader (`SubmittedSchedule` & `AIOCRPipeline`)
 - **What this covers:** Letting the user upload a schedule file or paste text, extracting the class details, and letting the user verify/edit them.
 - **Screens to build:**
     - **Import Schedule popup:** Upload an image/PDF or paste raw text.
     - **Verification Review table:** Shows extracted classes so the user can fix typos and click **"Confirm All"**.
 - **Smart Shortcut:** From Saturday to Wednesday, this upload button will return **3–4 sample classes automatically** so we can test the whole website early. We will plug in the real AI reader on **Thursday**.
 
-### 3. Teammate 3 — Weekly Calendar, Notes & Reminders (`TimeBlock`, `BlockNote`, & `Reminder`)
+### 3. Andrie — Weekly Calendar, Notes & Reminders (`TimeBlock`, `BlockNote`, & `Reminder`)
 - **What this covers:** The main Monday–Sunday schedule grid, adding study/personal blocks, colors, priorities, checklists, and reminders.
 - **Screens to build:**
     - **MON–SUN Weekly Grid:** Displays all confirmed classes and custom blocks with color themes and priority badges.
