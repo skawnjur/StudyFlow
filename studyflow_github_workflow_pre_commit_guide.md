@@ -8,7 +8,7 @@ To prevent merge conflicts while developing independently, each member works on 
 
 | Member | Git Branch Name | Assigned Entities / Files (`com.cituccs.sims.Entity`) | 
 | ----- | ----- | ----- | 
-| **Member 1 (You)** | `feature/user-schedule` | `User.java`, `Schedule.java` | 
+| **Member 1 (Dave)** | `feature/user-schedule` | `User.java`, `Schedule.java` | 
 | **Member 2** | `feature/ocr-timeblock` | `SubmittedSchedule.java`, `TimeBlock.java` | 
 | **Member 3** | `feature/notes-reminders` | `BlockNote.java`, `Reminder.java` | 
 
@@ -70,7 +70,7 @@ Never commit broken or messy code. Run through these **6 checks** every time bef
 * Confirm the top line of every entity matches our exact package name (case-sensitive!):
 
   ```
-  package com.cituccs.sims.Entity;
+  package com.cituccs.studyflow.Entity;
   
   
   ```
