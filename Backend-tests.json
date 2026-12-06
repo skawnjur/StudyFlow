@@ -1,0 +1,136 @@
+{
+  "info": {
+    "name": "StudyFlow Teammate 2 & 3 Tests",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Submit Schedule",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"inputFormat\":\"RAW_TEXT\",\"filePathOrText\":\"CSIT321 App Dev MWF 9:00-10:30 NGE 201\"}"
+        },
+        "url": "http://localhost:8080/api/schedules/1/submit"
+      }
+    },
+    {
+      "name": "2. Get Submissions",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:8080/api/schedules/1/submissions"
+      }
+    },
+    {
+      "name": "3.  Create TimeBlock",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"scheduleID\":1,\"blockType\":\"CLASS\",\"courseCode\":\"CSIT321\",\"title\":\"App Dev\",\"dayOfWeek\":\"MON\",\"startTime\":\"09:00:00\",\"endTime\":\"10:30:00\",\"roomLocation\":\"NGE 201\",\"priorityLevel\":\"HIGH\",\"colorHex\":\"#3B82F6\",\"verified\":false}"
+        },
+        "url": "http://localhost:8080/api/blocks"
+      }
+    },
+    {
+      "name": "4.  Get Blocks by Schedule",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:8080/api/schedules/1/blocks"
+      }
+    },
+    {
+      "name": "5. [T3] Verify TimeBlock",
+      "request": {
+        "method": "PUT",
+        "url": "http://localhost:8080/api/blocks/1/verify"
+      }
+    },
+    {
+      "name": "6.  Update TimeBlock",
+      "request": {
+        "method": "PUT",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"scheduleID\":1,\"blockType\":\"CLASS\",\"courseCode\":\"CSIT321\",\"title\":\"App Dev (Updated)\",\"dayOfWeek\":\"TUE\",\"startTime\":\"10:00:00\",\"endTime\":\"11:30:00\",\"roomLocation\":\"GLE 302\",\"priorityLevel\":\"MED\",\"colorHex\":\"#10B981\",\"verified\":true}"
+        },
+        "url": "http://localhost:8080/api/blocks/1"
+      }
+    },
+    {
+      "name": "7. Add BlockNote",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"content\":\"Review Spring Boot controllers\",\"completed\":false}"
+        },
+        "url": "http://localhost:8080/api/blocks/1/notes"
+      }
+    },
+    {
+      "name": "8. Get BlockNotes",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:8080/api/blocks/1/notes"
+      }
+    },
+    {
+      "name": "9.  Toggle BlockNote",
+      "request": {
+        "method": "PUT",
+        "url": "http://localhost:8080/api/notes/1/toggle"
+      }
+    },
+    {
+      "name": "10. Delete BlockNote",
+      "request": {
+        "method": "DELETE",
+        "url": "http://localhost:8080/api/notes/1"
+      }
+    },
+    {
+      "name": "11. Add Reminder",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"offsetMinutes\":15,\"sent\":false}"
+        },
+        "url": "http://localhost:8080/api/blocks/1/reminders"
+      }
+    },
+    {
+      "name": "12. Get Reminders",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:8080/api/blocks/1/reminders"
+      }
+    },
+    {
+      "name": "13.  Update Reminder",
+      "request": {
+        "method": "PUT",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"offsetMinutes\":30}"
+        },
+        "url": "http://localhost:8080/api/reminders/1"
+      }
+    },
+    {
+      "name": "14. Delete Reminder",
+      "request": {
+        "method": "DELETE",
+        "url": "http://localhost:8080/api/reminders/1"
+      }
+    }
+  ]
+}
