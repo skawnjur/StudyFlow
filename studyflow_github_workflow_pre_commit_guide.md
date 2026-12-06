@@ -1,179 +1,157 @@
-# StudyFlow — Team GitHub Workflow & Pre-Commit Guide
+# StudyFlow — Beginner-Friendly Git & GitHub Guide
 
-This guide walks our 3-person **StudyFlow** Spring Boot team (`com.cituccs.sims`) through setting up Git, working on separate branches, checking code **before** committing, and merging safely into `main` without breaking anyone else's work.
+Welcome! This guide is written for beginners so our 3-person **StudyFlow** team (`com.cituccs.studyflow`) can work safely on GitHub without losing code or overwriting a teammate's files.
 
-## 1. Team Branch & File Ownership Rules
+---
 
-To prevent merge conflicts while developing independently, each member works on their **own branch** and only edits their **assigned files**:
+## Think of Git Like Shipping a Package
 
-| Member | Git Branch Name | Assigned Entities / Files (`com.cituccs.sims.Entity`) | 
-| ----- | ----- | ----- | 
-| **Member 1 (Dave)** | `feature/user-schedule` | `User.java`, `Schedule.java` | 
-| **Member 2** | `feature/ocr-timeblock` | `SubmittedSchedule.java`, `TimeBlock.java` | 
-| **Member 3** | `feature/notes-reminders` | `BlockNote.java`, `Reminder.java` | 
+| Step | Real-Life Analogy | Git Command |
+| :--- | :--- | :--- |
+| **1. Check** | Look at what items are on your desk | `git status` |
+| **2. Stage** | Put only *your* items into the shipping box | `git add <file>` |
+| **3. Unstage** | Take an item back out of the box *(doesn't delete it!)* | `git restore --staged <file>` |
+| **4. Commit** | Tape the box shut and write a label on it | `git commit -m "message"` |
+| **5. Push** | Mail the box to GitHub | `git push` |
+| **6. Pull** | Receive new boxes your teammates sent to GitHub | `git pull` |
 
-> **Golden Rule:** Never push directly to `main` while testing, and never edit a teammate's `.java` file inside your own branch unless the team agrees during integration.
+---
 
-## 2. One-Time Setup (Cloning the Repository)
+## 1. Team Branches & Who Owns What
 
-If a teammate does not have the project on their laptop yet:
+Each teammate works on their **own branch** and only stages/commits their **own files**:
 
-1. Copy the repository HTTPS URL from GitHub (e.g., `https://github.com/your-org/studyflow-backend.git`).
+| Member | Branch Name | Assigned Files (`com.cituccs.studyflow`) |
+| :--- | :--- | :--- |
+| **Member 1 (Dave)** | `feature/user-schedule` | `User`, `Schedule` (Entity, Repository, Controller) |
+| **Member 2** | `feature/ocr-timeblock` | `SubmittedSchedule`, `TimeBlock` (Entity, Repository, Controller) |
+| **Member 3** | `feature/notes-reminders` | `BlockNote`, `Reminder` (Entity, Repository, Controller) |
 
-2. Open **Terminal** (or Git Bash / VS Code Terminal / IntelliJ Terminal) in the folder where you keep projects and run:
+> **Golden Rule:** Never push directly to `main`. Always work on your own `feature/...` branch and merge through a Pull Request on GitHub.
 
+---
+
+## 2. First-Time Setup (Only Do Once)
+
+1. **Download (clone) the project from GitHub:**
+   ```powershell
+   git clone https://github.com/skawnjur/StudyFlow.git
+   cd StudyFlow
    ```
-   git clone https://github.com/your-org/studyflow-backend.git
-   cd studyflow-backend
-   
-   
-   ```
 
-3. Configure your Git identity (so your commits show your real name):
-
-   ```
+2. **Set your name and email** (so GitHub knows who made each commit):
+   ```powershell
    git config user.name "Your Full Name"
    git config user.email "your-github-email@example.com"
-   
-   
    ```
 
-4. Create and switch to **your assigned branch**:
-
+3. **Create and switch to your branch:**
+   ```powershell
+   git switch -c feature/ocr-timeblock
    ```
-   git checkout -b feature/ocr-timeblock
-   
-   
-   ```
+   *(Replace `feature/ocr-timeblock` with your own branch from the table above. `-c` means **create** a new branch.)*
 
-   *(Replace `feature/ocr-timeblock` with your own branch name from the table above.)*
+---
 
-## 3. Daily Workflow: Before You Start Coding
+## 3. Everyday Routine: Before You Start Coding
 
-Always pull the latest changes from `main` before writing new code so you don't fall behind:
+Before writing new code, grab the latest updates from `main` so your branch stays up to date:
 
-```
-git checkout main
-git pull origin main
-git checkout your-branch-name
+```powershell
+git switch main
+git pull
+git switch feature/ocr-timeblock
 git merge main
+```
+*(Replace `feature/ocr-timeblock` with your own branch name.)*
 
+---
 
+## 4. Quick Check Before Committing (5 Simple Checks)
+
+Before you save a commit, double-check these 5 things:
+
+1. **Check your branch:** Run `git branch` — make sure the `*` is next to **your** `feature/...` branch, not `main`.
+2. **Check it compiles:** Make sure there are no red errors in IntelliJ / VS Code, or run:
+   ```powershell
+   .\mvnw.cmd clean compile
+   ```
+   Do **not** commit if it says `BUILD FAILURE`.
+3. **Check package & file names:** Make sure your Java files start with the right package (e.g., `package com.cituccs.studyflow.Entity;`) and match the class name.
+4. **Don't commit secrets or junk files:** Avoid committing personal passwords in `application.properties` or build folders like `target/`.
+5. **Check `git status`:** Make sure **only your own files** are staged (green).
+
+---
+
+## 5. How to Stage, Commit, and Push (Step by Step)
+
+### Step 1: See what changed
+```powershell
+git status
+```
+- **Green files** = staged (will be included in your commit).
+- **Red files** = unstaged (will NOT be included yet).
+
+### Step 2: Stage ONLY your files
+> **Tip:** Avoid `git add .` because it grabs *every* file in the folder (including teammates' files). Instead, add specific files:
+
+```powershell
+git add src/main/java/com/cituccs/studyflow/Entity/SubmittedSchedule.java
+git add src/main/java/com/cituccs/studyflow/Entity/TimeBlock.java
 ```
 
-## 4. Mandatory Pre-Commit Checklist (Do This BEFORE Every Commit!)
+*(If you edited a file after staging it, just run `git add <file>` again to update it.)*
 
-Never commit broken or messy code. Run through these **6 checks** every time before running `git commit`:
-
-### Check 1: Verify Package & Class Naming
-
-* Confirm the top line of every entity matches our exact package name (case-sensitive!):
-
-  ```
-  package com.cituccs.studyflow.Entity;
-  
-  
-  ```
-
-* Confirm your file name matches the `public class` name (e.g., `TimeBlock.java` $\rightarrow$ `public class TimeBlock`).
-
-### Check 2: Check Your Code Compiles with Zero Red Errors
-
-* Open your IDE (IntelliJ / VS Code / Eclipse) and verify there are **no red squiggly lines** or missing imports.
-
-* Run a quick Maven build in the terminal to be 100% sure:
-
-  ```
-  ./mvnw clean compile
-  
-  
-  ```
-
-  *(On Windows Command Prompt/PowerShell, use `mvnw.cmd clean compile`.)*
-
-* **Do NOT commit** if `BUILD FAILURE` appears.
-
-### Check 3: Protect `application.properties` & Secrets
-
-* Never commit your personal MySQL password or API keys if they differ from the team's template, or keep `application.properties` clean:
-
-  ```
-  spring.datasource.url=jdbc:mysql://localhost:3306/studyflow_db
-  spring.datasource.username=root
-  spring.datasource.password=
-  spring.jpa.hibernate.ddl-auto=update
-  
-  
-  ```
-
-* Make sure `.gitignore` ignores `/target/`, `.idea/`, `.vscode/`, and `*.log` so junk IDE build files aren't uploaded to GitHub.
-
-### Check 4: Check What Files You Changed (`git status` & `git diff`)
-
-* Run:
-
-  ```
-  git status
-  
-  
-  ```
-
-* Look at the list of modified/untracked files. Make sure you are **only** staging files that belong to your assigned module!
-
-### Check 5: Remove Unused Imports & Format Code
-
-* In IntelliJ: press `Ctrl + Alt + O` (Optimize Imports) and `Ctrl + Alt + L` (Reformat Code).
-
-* In VS Code: press `Shift + Alt + O` and `Shift + Alt + F`.
-
-### Check 6: Write a Clear Commit Message
-
-Use the format `<type>: <short description of what you added/fixed>`:
-
-* `feat: add TimeBlock entity with getters and setters`
-
-* `feat: add BlockNote and Reminder JPA entities`
-
-* `fix: update schedule_id column annotation in SubmittedSchedule`
-
-## 5. Step-by-Step: Committing & Pushing Your Code
-
-Once all 6 pre-commit checks pass, run these commands in order:
-
+### Step 3: Accidentally staged the wrong file? Unstage it!
+```powershell
+git restore --staged path/to/wrong-file.java
 ```
-# 1. Stage your specific files (safer than "git add .")
-git add src/main/java/com/cituccs/sims/Entity/TimeBlock.java
+This only removes it from the staging box — **your code is NOT deleted**.
 
-# 2. Commit with a clear message
-git commit -m "feat: add TimeBlock entity with getters and setters"
-
-# 3. Push your branch to GitHub
-git push -u origin your-branch-name
-
-
+### Step 4: Commit with a clear short message
+Use a simple prefix like `feat:` (new feature), `fix:` (bug fix), or `test:` (Postman/tests):
+```powershell
+git commit -m "feat: add SubmittedSchedule and TimeBlock endpoints"
 ```
 
-## 6. How to Merge Everyone's Code Safely (Pull Request)
+### Step 5: Push your branch to GitHub
+- **First time pushing a new branch:**
+  ```powershell
+  git push -u origin feature/ocr-timeblock
+  ```
+- **Every push after that on the same branch:**
+  ```powershell
+  git push
+  ```
 
-When your module is ready to combine with the team:
+---
 
-1. Go to our repository on **GitHub.com**.
+## 6. Merging Your Branch Into `main` (Pull Request)
 
-2. Click **"Compare & pull request"** next to your pushed branch (`feature/...` $\rightarrow$ `main`).
+When your feature is tested and ready to share with the team:
 
-3. Add a short summary of what entities/endpoints you added.
+1. Open our repository on **GitHub.com**.
+2. Click **"Compare & pull request"** next to your branch (`feature/...` -> `main`).
+3. Write a short summary of what you added or fixed.
+4. Click **"Files changed"** to double-check that you didn't accidentally edit a teammate's file.
+5. Have a teammate review it, then click **"Merge pull request"** -> **"Confirm merge"**.
+6. Tell your teammates so they can update their local `main` (`git switch main` then `git pull`).
 
-4. Ask one teammate to review the **"Files changed"** tab to verify no accidental edits were made to shared files.
+---
 
-5. Click **"Merge pull request"** $\rightarrow$ **"Confirm merge"**.
+## 7. Beginner Cheat Sheet ("Help! How Do I...?")
 
-6. Once merged, every teammate pulls the updated `main` branch onto their laptop (`git checkout main && git pull origin main`) to test the combined Spring Boot project and generate the complete ERD in MySQL Workbench.
-
-## 7. Quick Troubleshooting Commands
-
-| Problem | Command to Fix It | 
-| ----- | ----- | 
-| **"I accidentally edited `main` instead of my branch!"** | `git checkout -b feature/my-branch` (moves your uncommitted changes onto a new branch safely). | 
-| **"I staged the wrong file with `git add`!"** | `git reset HEAD path/to/file` (unstages the file without deleting your code). | 
-| **"I want to see what branch I'm currently on."** | `git branch` (the branch with `*` is your active branch). | 
-| **"Git refuses to push because remote has new commits."** | `git pull --rebase origin your-branch-name` then `git push`. | 
+| What You Want To Do | Easy Command |
+| :--- | :--- |
+| See which branch I'm on (`*`) | `git branch` |
+| See staged (green) vs unstaged (red) files | `git status` |
+| Create a new branch and switch to it | `git switch -c feature/branch-name` |
+| Switch to a branch that already exists | `git switch feature/branch-name` |
+| Stage one specific file | `git add path/to/file` |
+| Unstage a file *(keeps your code safe)* | `git restore --staged path/to/file` |
+| Unstage an entire folder *(e.g. `frontend`)* | `git restore --staged frontend` |
+| Save your staged files as a commit | `git commit -m "feat: short description"` |
+| Push a brand-new branch to GitHub | `git push -u origin feature/branch-name` |
+| Push again on an already-pushed branch | `git push` |
+| I edited files on `main` by mistake! | `git switch -c feature/my-branch` *(safely moves uncommitted changes to a new branch)* |
+| Git says my branch is behind GitHub when pushing | `git pull --rebase` then `git push` |
