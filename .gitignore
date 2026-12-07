@@ -31,3 +31,22 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### Environment & Secrets ###
+.env
+.env.*
+!.env.example
+application-local.properties
+application-local.yml
+application-local.yaml
+application-secret.*
+*.pem
+*.key
+*.p12
+*.jks
+
+### Database Credintials ###
+DB_URL=jdbc:mysql://localhost:3306/studyflow_db
+DB_USERNAME=root
+DB_PASSWORD=12345
+
