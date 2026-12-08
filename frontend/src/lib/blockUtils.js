@@ -1,0 +1,123 @@
+// Shared constants + helpers for the weekly grid and the block dialog.
+
+export const START_HOUR = 7 // grid starts at 7 AM
+export const END_HOUR = 21 // ...and ends at 9 PM
+export const HOUR_PX = 40 // height of one hour row // CHANGED: 56 -> 40 to match the Figma row height
+
+export const DAYS = [
+  { key: 'MON', short: 'MON', long: 'Monday' },
+  { key: 'TUE', short: 'TUE', long: 'Tuesday' },
+  { key: 'WED', short: 'WED', long: 'Wednesday' },
+  { key: 'THU', short: 'THU', long: 'Thursday' },
+  { key: 'FRI', short: 'FRI', long: 'Friday' },
+  { key: 'SAT', short: 'SAT', long: 'Saturday' },
+  { key: 'SUN', short: 'SUN', long: 'Sunday' },
+]
+
+// Category -> default color (blue CLASS, green STUDY, purple PERS, like the Figma design)
+export const TYPES = [
+  { key: 'CLASS', label: 'Class', color: '#3B82F6' },
+  { key: 'STUDY', label: 'Study', color: '#10B981' },
+  { key: 'PERSONAL', label: 'Personal', color: '#8B5CF6' },
+]
+
+export const PRIORITIES = ['HIGH', 'MED', 'LOW']
+
+export const SWATCHES = ['#3B82F6', '#10B981', '#8B5CF6', '#F59E0B', '#EF4444', '#EC4899', '#14B8A6', '#64748B']
+
+export function typeInfo(key) {
+  return TYPES.find((t) => t.key === key) ?? TYPES[0]
+}
+
+export function safeColor(hex, type) {
+  return /^#[0-9a-f]{6}$/i.test(hex ?? '') ? hex : typeInfo(type).color
+}
+
+// The backend sends "09:00:00" (or [9, 0] depending on Jackson settings). Returns minutes since midnight, or NaN.
+export function toMinutes(v) {
+  if (Array.isArray(v)) return v[0] * 60 + (v[1] ?? 0)
+  if (typeof v !== 'string') return NaN
+  const [h, m] = v.split(':').map(Number)
+  return h * 60 + (m || 0)
+}
+
+const pad = (n) => String(n).padStart(2, '0')
+
+// minutes -> "HH:mm" (value for <input type="time">)
+export function minutesToInput(min) {
+  return `${pad(Math.floor(min / 60))}:${pad(min % 60)}`
+}
+
+export function toInputTime(v) {
+  const m = toMinutes(v)
+  return Number.isNaN(m) ? '' : minutesToInput(m)
+}
+
+// minutes -> "10:30 AM"
+export function formatTime(min) {
+  const h = Math.floor(min / 60)
+  const m = min % 60
+  const h12 = h % 12 === 0 ? 12 : h % 12
+  return `${h12}:${pad(m)} ${h < 12 ? 'AM' : 'PM'}`
+}
+
+export function hourLabel(h) {
+  const h12 = h % 12 === 0 ? 12 : h % 12
+  return `${h12} ${h < 12 ? 'AM' : 'PM'}`
+}
+
+// Monday-based current week: which column is today, and the date number of each day.
+export function currentWeek() {
+  const now = new Date()
+  const todayIndex = (now.getDay() + 6) % 7
+  const monday = new Date(now)
+  monday.setDate(now.getDate() - todayIndex)
+  const dates = DAYS.map((_, i) => {
+    const d = new Date(monday)
+    d.setDate(monday.getDate() + i)
+    return d.getDate()
+  })
+  return { todayIndex, dates }
+}
+
+// Places one day's blocks on the grid. Blocks that overlap in time are put side by side in "lanes".
+// Returns [{ block, start, end, lane, lanes }] with start/end clamped to the visible 7 AM - 9 PM range.
+export function layoutDay(blocks) {
+  const lo = START_HOUR * 60
+  const hi = END_HOUR * 60
+  const items = blocks
+    .map((block) => ({
+      block,
+      start: Math.max(toMinutes(block.startTime), lo),
+      end: Math.min(toMinutes(block.endTime), hi),
+    }))
+    .filter((it) => it.end > it.start) // also drops blocks with unreadable times (NaN)
+    .sort((a, b) => a.start - b.start || a.end - b.end)
+
+  const out = []
+  let cluster = []
+  let laneEnds = []
+  let clusterEnd = 0
+
+  const flush = () => {
+    cluster.forEach((it) => out.push({ ...it, lanes: laneEnds.length }))
+    cluster = []
+    laneEnds = []
+    clusterEnd = 0
+  }
+
+  for (const it of items) {
+    if (cluster.length && it.start >= clusterEnd) flush()
+    let lane = laneEnds.findIndex((end) => end <= it.start)
+    if (lane === -1) {
+      lane = laneEnds.length
+      laneEnds.push(it.end)
+    } else {
+      laneEnds[lane] = it.end
+    }
+    cluster.push({ ...it, lane })
+    clusterEnd = Math.max(clusterEnd, it.end)
+  }
+  flush()
+  return out
+}

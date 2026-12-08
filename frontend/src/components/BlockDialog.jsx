@@ -1,0 +1,246 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  DAYS,
+  END_HOUR,
+  PRIORITIES,
+  START_HOUR,
+  SWATCHES,
+  TYPES,
+  minutesToInput,
+  safeColor,
+  toInputTime,
+  typeInfo,
+} from '../lib/blockUtils'
+
+const MIN_TIME = minutesToInput(START_HOUR * 60) // "07:00"
+const MAX_TIME = minutesToInput(END_HOUR * 60) // "21:00"
+
+// Add / edit / delete one time block.
+//   block    -> the block being edited, or null to add a new one
+//   defaults -> { day, start, end } used for a new block (from the slot the user clicked)
+//   onSave(payload) must return a promise; onDelete() is only used when editing.
+export default function BlockDialog({ block, defaults = { day: 'MON', start: '09:00', end: '10:00' }, onSave, onDelete, onClose }) {
+  const editing = Boolean(block)
+
+  const [type, setType] = useState(typeInfo(block?.blockType).key)
+  const [code, setCode] = useState(block?.courseCode ?? '')
+  const [title, setTitle] = useState(block?.title ?? '')
+  const [day, setDay] = useState(block?.dayOfWeek ?? defaults.day)
+  const [start, setStart] = useState(block ? toInputTime(block.startTime) : defaults.start)
+  const [end, setEnd] = useState(block ? toInputTime(block.endTime) : defaults.end)
+  const [room, setRoom] = useState(block?.roomLocation ?? '')
+  const [priority, setPriority] = useState(block?.priorityLevel ?? 'MED')
+  const [color, setColor] = useState(safeColor(block?.colorHex, block?.blockType))
+  const [colorPicked, setColorPicked] = useState(Boolean(block?.colorHex)) // stop auto-changing color once the user chose one
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const firstRef = useRef(null)
+
+  useEffect(() => {
+    firstRef.current?.focus()
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
+
+  function pickType(key) {
+    setType(key)
+    if (!colorPicked) setColor(typeInfo(key).color) // each category keeps its own default color
+  }
+
+  async function handleSubmit(e) {
+    e.preventDefault()
+    if (!title.trim() && !code.trim()) return setError('Please enter a title or course code.')
+    if (!start || !end) return setError('Please set a start and end time.')
+    if (end <= start) return setError('End time must be after the start time.')
+    if (start < MIN_TIME || end > MAX_TIME) return setError('Times must be between 7:00 AM and 9:00 PM.')
+
+    setBusy(true)
+    setError('')
+    try {
+      await onSave({
+        blockType: type,
+        courseCode: type === 'CLASS' ? code.trim() : '',
+        title: title.trim(),
+        dayOfWeek: day,
+        startTime: `${start}:00`,
+        endTime: `${end}:00`,
+        roomLocation: room.trim(),
+        priorityLevel: priority,
+        colorHex: color,
+        verified: true, // typed in by hand, so no AI verification is needed
+      })
+      onClose()
+    } catch (err) {
+      setError(err.message)
+      setBusy(false)
+    }
+  }
+
+  async function handleDelete() {
+    setBusy(true)
+    setError('')
+    try {
+      await onDelete()
+      onClose()
+    } catch (err) {
+      setError(err.message)
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div
+      className="dialog-backdrop"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose()
+      }}
+    >
+      <form
+        className="dialog dialog-scroll"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="block-dialog-title"
+        onSubmit={handleSubmit}
+        noValidate
+      >
+        <div className="dialog-header">
+          <h2 id="block-dialog-title">{editing ? 'Edit Block' : 'Add Block'}</h2>
+          <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>
+            &times;
+          </button>
+        </div>
+
+        <div className="field">
+          <span>Type</span>
+          <div className="segmented">
+            {TYPES.map((t) => (
+              <button key={t.key} type="button" className={type === t.key ? 'active' : ''} onClick={() => pickType(t.key)}>
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {type === 'CLASS' && (
+          <label className="field">
+            <span>Course Code</span>
+            <input
+              ref={firstRef}
+              type="text"
+              maxLength={20}
+              placeholder="e.g. CSIT335"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+            />
+          </label>
+        )}
+
+        <label className="field">
+          <span>Title</span>
+          <input
+            ref={type === 'CLASS' ? undefined : firstRef}
+            type="text"
+            maxLength={100}
+            placeholder={type === 'CLASS' ? 'e.g. Database Systems' : 'e.g. Review for finals'}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+        </label>
+
+        <label className="field">
+          <span>Day</span>
+          <select value={day} onChange={(e) => setDay(e.target.value)}>
+            {DAYS.map((d) => (
+              <option key={d.key} value={d.key}>
+                {d.long}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <div className="field-row">
+          <label className="field">
+            <span>Start</span>
+            <input type="time" step={900} min={MIN_TIME} max={MAX_TIME} value={start} onChange={(e) => setStart(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>End</span>
+            <input type="time" step={900} min={MIN_TIME} max={MAX_TIME} value={end} onChange={(e) => setEnd(e.target.value)} />
+          </label>
+        </div>
+
+        <label className="field">
+          <span>Room / Location (optional)</span>
+          <input type="text" maxLength={100} placeholder="e.g. NGE 204" value={room} onChange={(e) => setRoom(e.target.value)} />
+        </label>
+
+        <div className="field">
+          <span>Priority</span>
+          <div className="segmented">
+            {PRIORITIES.map((p) => (
+              <button key={p} type="button" className={priority === p ? 'active' : ''} onClick={() => setPriority(p)}>
+                {p}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="field">
+          <span>Color</span>
+          <div className="swatches">
+            {SWATCHES.map((c) => (
+              <button
+                key={c}
+                type="button"
+                className={`swatch${color.toLowerCase() === c.toLowerCase() ? ' selected' : ''}`}
+                style={{ background: c }}
+                aria-label={`Color ${c}`}
+                aria-pressed={color.toLowerCase() === c.toLowerCase()}
+                onClick={() => {
+                  setColor(c)
+                  setColorPicked(true)
+                }}
+              />
+            ))}
+          </div>
+        </div>
+
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
+
+        {confirmDelete ? (
+          <div className="dialog-footer">
+            <span className="confirm-text">Delete this block?</span>
+            <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setConfirmDelete(false)}>
+              No
+            </button>
+            <button type="button" className="btn btn-danger" disabled={busy} onClick={handleDelete}>
+              {busy ? 'Deleting...' : 'Yes, delete'}
+            </button>
+          </div>
+        ) : (
+          <div className="dialog-footer">
+            {editing && (
+              <button type="button" className="btn btn-outline btn-delete" disabled={busy} onClick={() => setConfirmDelete(true)}>
+                Delete
+              </button>
+            )}
+            <button type="button" className="btn btn-ghost" onClick={onClose}>
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={busy}>
+              {busy ? 'Saving...' : editing ? 'Save Changes' : 'Add Block'}
+            </button>
+          </div>
+        )}
+      </form>
+    </div>
+  )
+}

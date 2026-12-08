@@ -1,0 +1,389 @@
+/* Weekly grid, tab bar and block dialog styles. Imported by components/WeeklyGrid.jsx (loads after index.css). */
+
+.grid-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.grid-heading {
+  min-width: 0;
+}
+.grid-heading h1 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.grid-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
+.grid-hint {
+  padding: 10px 14px;
+  border: 1px solid #c7d2fe;
+  border-radius: 8px;
+  background: var(--indigo-soft);
+  color: var(--indigo-dark);
+  font-size: 13px;
+}
+.grid-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.grid-error .link-button {
+  color: var(--danger);
+}
+
+/* ---------- Day / Week switch ---------- */
+.view-toggle {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.view-toggle button {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.view-toggle button.active {
+  background: var(--indigo-soft);
+  color: var(--indigo);
+}
+
+/* ---------- day strip (Day view) ---------- */
+.day-tabs {
+  display: flex;
+  gap: 6px;
+}
+.day-tab {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  text-align: center;
+}
+.day-tab b {
+  display: block;
+  font-size: 16px;
+  color: var(--text);
+}
+.day-tab.active {
+  background: var(--indigo);
+  border-color: var(--indigo);
+  color: #fff;
+}
+.day-tab.active b {
+  color: #fff;
+}
+
+/* ---------- the grid ---------- */
+.week-card {
+  --time-w: 60px; /* width of the hour-label column */
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.week-scroll {
+  overflow-x: auto;
+}
+.week-head,
+.week-body {
+  display: grid;
+}
+
+/* Day view: one column, no header row (the day strip above acts as the header) */
+.view-day .week-head {
+  display: none;
+}
+.view-day .week-body {
+  grid-template-columns: var(--time-w) minmax(0, 1fr);
+}
+.view-day .day-col {
+  display: none;
+}
+.view-day .day-col.is-selected {
+  display: block;
+}
+
+/* Week view: all 7 days; narrow desktop windows scroll sideways instead of squeezing the days */
+.view-week .week-inner {
+  min-width: 720px;
+}
+.view-week .week-head,
+.view-week .week-body {
+  grid-template-columns: var(--time-w) repeat(7, minmax(0, 1fr));
+}
+
+.week-head {
+  border-bottom: 1px solid var(--border);
+}
+.head-cell {
+  padding: 8px 4px;
+  border-left: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+}
+.head-cell:first-child {
+  border-left: 0;
+}
+.head-cell .date {
+  display: block;
+  color: var(--text);
+  font-size: 16px;
+}
+.head-cell.is-today,
+.head-cell.is-today .date {
+  color: var(--indigo);
+}
+
+.time-label {
+  height: var(--hour-h);
+  padding: 4px 8px 0 0;
+  color: var(--placeholder);
+  font-size: 11px;
+  text-align: right;
+}
+.day-col {
+  position: relative;
+  height: calc(var(--hour-h) * var(--hours));
+  border-left: 1px solid var(--border);
+  background-image: linear-gradient(to bottom, var(--border) 1px, transparent 1px);
+  background-size: 100% var(--hour-h);
+  cursor: pointer;
+}
+.day-col:hover {
+  background-color: #fafaff;
+}
+.view-week .day-col.is-today {
+  background-color: #f5f6ff;
+}
+
+/* ---------- blocks (Figma style: light fill, thin border; color comes from --c on each block) ---------- */
+.block {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 8px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--c) 45%, white);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--c) 16%, white);
+  color: color-mix(in srgb, var(--c) 60%, black);
+  font-size: 11px;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+}
+.block:hover {
+  background: color-mix(in srgb, var(--c) 26%, white);
+  z-index: 2;
+}
+.block-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+}
+.block-code {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.block-sub {
+  overflow: hidden;
+  opacity: 0.85;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* short blocks drop lines so text is never cut in half */
+.block-m .block-room {
+  display: none;
+}
+.block-s {
+  padding-top: 1px;
+  padding-bottom: 1px;
+}
+.block-s .block-sub {
+  display: none;
+}
+.pri {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 700;
+}
+.pri-HIGH {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.pri-MED {
+  background: #fef3c7;
+  color: #b45309;
+}
+.pri-LOW {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+/* ---------- bottom tab bar (phones only) ---------- */
+.tabbar {
+  display: none;
+}
+.tabbar-item {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--placeholder);
+  font-size: 11px;
+  font-weight: 500;
+}
+.tabbar-item.active {
+  color: var(--indigo);
+  font-weight: 600;
+}
+
+/* ---------- block dialog ---------- */
+.dialog-scroll {
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+}
+.field select {
+  width: 100%;
+  height: 46px;
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 14px;
+}
+.field select:focus {
+  outline: 2px solid var(--indigo);
+  outline-offset: -1px;
+  border-color: var(--indigo);
+}
+.field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.swatch {
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+.swatch.selected {
+  box-shadow: 0 0 0 2px var(--text);
+}
+.dialog-footer .btn-delete {
+  margin-right: auto;
+  border-color: var(--danger-border);
+  color: var(--danger);
+}
+.confirm-text {
+  margin-right: auto;
+  align-self: center;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+/* ---------- phones ---------- */
+@media (max-width: 720px) {
+  .week-card {
+    --time-w: 46px;
+  }
+  .view-week .week-inner {
+    min-width: 0;
+  }
+  .grid-actions {
+    gap: 8px;
+  }
+  .view-toggle button {
+    height: 28px;
+    padding: 0 10px;
+  }
+  .field select {
+    font-size: 16px; /* stops iOS zoom on focus */
+  }
+  .field input[type='time'] {
+    min-width: 0;
+  }
+
+  /* Week view on a phone: small blocks, name only; tap one to see/edit the rest */
+  .view-week .head-cell {
+    padding: 6px 0;
+    font-size: 9px;
+  }
+  .view-week .head-cell .date {
+    font-size: 13px;
+  }
+  .view-week .block {
+    padding: 2px 3px;
+    border-radius: 5px;
+  }
+  .view-week .block-sub,
+  .view-week .pri {
+    display: none;
+  }
+  .view-week .block-code {
+    font-size: 10px;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  /* Figma mobile: Log out lives in the bottom bar, not the top bar */
+  .btn-logout {
+    display: none;
+  }
+  .tabbar {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 30;
+    display: flex;
+    padding: 8px 8px max(8px, env(safe-area-inset-bottom));
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+  }
+  .workspace {
+    padding-bottom: calc(84px + env(safe-area-inset-bottom)); /* keeps content clear of the bottom bar */
+  }
+}

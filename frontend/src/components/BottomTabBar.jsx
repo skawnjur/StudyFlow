@@ -1,0 +1,44 @@
+import { useAuth } from '../context/AuthContext'
+
+// NEW: phone-only bottom bar from the Figma mobile design: Week / Import (AI) / Logout.
+// Aljun: pass your import handler as <BottomTabBar onImport={...} /> in App.jsx to enable the Import tab.
+export default function BottomTabBar({ onImport }) {
+  const { logout } = useAuth()
+
+  return (
+    <nav className="tabbar" aria-label="Main">
+      <button
+        type="button"
+        className="tabbar-item active"
+        aria-current="page"
+        onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+      >
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="17" rx="3" />
+          <path d="M3 10h18" />
+        </svg>
+        <span>Week</span>
+      </button>
+
+      <button
+        type="button"
+        className="tabbar-item"
+        onClick={onImport}
+        disabled={!onImport}
+        title={onImport ? undefined : 'Coming soon'}
+      >
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 3l2.2 6.3L21 12l-6.8 2.7L12 21l-2.2-6.3L3 12l6.8-2.7z" />
+        </svg>
+        <span>Import (AI)</span>
+      </button>
+
+      <button type="button" className="tabbar-item" onClick={logout}>
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M5 12h14M13 6l6 6-6 6" />
+        </svg>
+        <span>Logout</span>
+      </button>
+    </nav>
+  )
+}

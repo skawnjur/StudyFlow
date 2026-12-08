@@ -1,16 +1,21 @@
-# React + Vite
+# StudyFlow frontend (React + Vite)
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+## Run it
+1. Start the Spring Boot backend (it listens on `http://localhost:8080`).
+2. In this folder:
+   ```
+   npm install
+   npm run dev
+   ```
+3. Open the URL Vite prints (usually `http://localhost:5173`). Vite forwards `/api/...` to the backend, so no CORS setup is needed.
 
-Currently, two official plugins are available:
+For a deployed build (Vercel), set `VITE_API_URL` to the backend URL.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## What is here
+- `src/context/AuthContext.jsx` - `useAuth()` gives `user`, `login`, `register`, `logout`
+- `src/context/ScheduleContext.jsx` - `useSchedules()` gives `schedules`, `activeSchedule`, `switchSchedule`, `createSchedule`, `deleteSchedule`
+- `src/components/LoginPage.jsx`, `TopNavbar.jsx`, `ScheduleSwitcher.jsx`, `NewScheduleDialog.jsx`
+- `src/pages/DashboardPage.jsx` - placeholder for the weekly grid
+- `src/api/` - fetch calls to `/api/users` and `/api/schedules`
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+Other screens read the selected schedule with `const { activeSchedule } = useSchedules()`.
