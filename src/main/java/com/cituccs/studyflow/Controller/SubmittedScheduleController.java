@@ -26,7 +26,7 @@ public class SubmittedScheduleController {
     public ResponseEntity<?> submitSchedule(@PathVariable int scheduleId,
                                             @RequestBody SubmittedSchedule submission) {
         return submittedScheduleService.submitSchedule(scheduleId, submission)
-                .<ResponseEntity<?>>map(ResponseEntity::ok)
+                .<ResponseEntity<?>>map(this::toSubmissionResponse)
                 .orElseGet(() -> ResponseEntity.status(404).body(Map.of("error", "Schedule not found")));
     }
 
@@ -36,7 +36,7 @@ public class SubmittedScheduleController {
                                                 @RequestParam("file") MultipartFile file) {
         try {
             return submittedScheduleService.submitFileSchedule(scheduleId, file)
-                    .<ResponseEntity<?>>map(ResponseEntity::ok)
+                    .<ResponseEntity<?>>map(this::toSubmissionResponse)
                     .orElseGet(() -> ResponseEntity.status(404).body(Map.of("error", "Schedule not found")));
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.badRequest().body(Map.of("error", ex.getMessage()));
@@ -47,5 +47,13 @@ public class SubmittedScheduleController {
     @GetMapping("/schedules/{scheduleId}/submissions")
     public List<SubmittedSchedule> getSubmissions(@PathVariable int scheduleId) {
         return submittedScheduleService.getSubmissionsBySchedule(scheduleId);
+    }
+
+    // Return 422 Unprocessable Entity when AI parsing fails, while still returning the saved record & errorMessage
+    private ResponseEntity<?> toSubmissionResponse(SubmittedSchedule result) {
+        if ("FAILED".equalsIgnoreCase(result.getParsingStatus())) {
+            return ResponseEntity.status(422).body(result);
+        }
+        return ResponseEntity.ok(result);
     }
 }

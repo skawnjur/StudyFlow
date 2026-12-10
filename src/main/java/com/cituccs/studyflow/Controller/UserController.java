@@ -22,11 +22,15 @@ public class UserController {
 
     @PostMapping("/register")
     public ResponseEntity<?> register(@RequestBody User user) {
-        Optional<User> savedUser = userService.register(user);
-        if (savedUser.isEmpty()) {
-            return ResponseEntity.badRequest().body(Map.of("error", "Email already registered"));
+        try {
+            Optional<User> savedUser = userService.register(user);
+            if (savedUser.isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Email already registered"));
+            }
+            return ResponseEntity.ok(savedUser.get());
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(Map.of("error", ex.getMessage()));
         }
-        return ResponseEntity.ok(savedUser.get());
     }
 
     @PostMapping("/login")

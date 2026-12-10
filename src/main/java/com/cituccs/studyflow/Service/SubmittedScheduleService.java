@@ -95,9 +95,13 @@ public class SubmittedScheduleService {
         }
     }
 
-    // Fetch all past schedule submissions for a given schedule
+    // Fetch all past schedule submissions for a given schedule, repopulating parsedBlocks from rawAiJson
     public List<SubmittedSchedule> getSubmissionsBySchedule(int scheduleId) {
-        return submittedScheduleRepository.findByScheduleID(scheduleId);
+        List<SubmittedSchedule> submissions = submittedScheduleRepository.findByScheduleID(scheduleId);
+        for (SubmittedSchedule submission : submissions) {
+            submission.setParsedBlocks(scheduleParserHelper.fromJson(submission.getRawAiJson()));
+        }
+        return submissions;
     }
 
     private SubmittedSchedule createInitialRecord(int scheduleId, String inputFormat, String filePathOrText) {

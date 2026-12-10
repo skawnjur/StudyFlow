@@ -27,7 +27,7 @@ public class ScheduleParserHelper {
             "#EC4899", "#06B6D4", "#EF4444", "#6366F1"
     );
 
-    private static final Set<String> VALID_BLOCK_TYPES = Set.of("CLASS", "LAB", "STUDY", "OTHER");
+    private static final Set<String> VALID_BLOCK_TYPES = Set.of("CLASS", "STUDY", "PERS");
     private static final Pattern CODE_FENCE = Pattern.compile("^```(?:json)?\\s*(.*?)\\s*```$", Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
 
     private static final List<DateTimeFormatter> TIME_PATTERNS = List.of(
@@ -93,7 +93,7 @@ public class ScheduleParserHelper {
                 block.setStartTime(startTime);
                 block.setEndTime(endTime);
                 block.setRoomLocation(room);
-                block.setPriorityLevel("MEDIUM");
+                block.setPriorityLevel("MED");
                 block.setColorHex(colorHex);
                 block.setVerified(false); // Always requires student verification
                 blocks.add(block);
@@ -108,6 +108,19 @@ public class ScheduleParserHelper {
             return objectMapper.writeValueAsString(blocks);
         } catch (Exception ex) {
             throw new IllegalStateException("Failed to serialize parsed TimeBlocks to JSON.", ex);
+        }
+    }
+
+    // Safely deserializes stored rawAiJson back into parsedBlocks for submission history
+    public List<TimeBlock> fromJson(String rawAiJson) {
+        if (rawAiJson == null || rawAiJson.isBlank()) {
+            return List.of();
+        }
+        try {
+            List<TimeBlock> blocks = objectMapper.readValue(rawAiJson, new TypeReference<List<TimeBlock>>() {});
+            return blocks != null ? blocks : List.of();
+        } catch (Exception ex) {
+            return List.of();
         }
     }
 
@@ -215,8 +228,18 @@ public class ScheduleParserHelper {
     }
 
     private String normalizeBlockType(String raw) {
-        if (raw != null && VALID_BLOCK_TYPES.contains(raw.trim().toUpperCase(Locale.ENGLISH))) {
-            return raw.trim().toUpperCase(Locale.ENGLISH);
+        if (raw == null || raw.isBlank()) {
+            return "CLASS";
+        }
+        String normalized = raw.trim().toUpperCase(Locale.ENGLISH);
+        if ("LAB".equals(normalized)) {
+            return "CLASS";
+        }
+        if ("OTHER".equals(normalized) || "PERSONAL".equals(normalized)) {
+            return "PERS";
+        }
+        if (VALID_BLOCK_TYPES.contains(normalized)) {
+            return normalized;
         }
         return "CLASS";
     }

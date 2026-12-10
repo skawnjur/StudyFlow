@@ -15,9 +15,16 @@ public class UserService {
         this.userRepository = userRepository;
     }
 
-    // Register a new user; returns empty Optional if the email is already taken
+    // Register a new user; rejects missing email/password and returns empty Optional if the email is already taken
     public Optional<User> register(User user) {
-        if (userRepository.findByEmail(user.getEmail()).isPresent()) {
+        if (user == null
+                || user.getEmail() == null || user.getEmail().isBlank()
+                || user.getPasswordHash() == null || user.getPasswordHash().isBlank()) {
+            throw new IllegalArgumentException("Email and password are required");
+        }
+        String trimmedEmail = user.getEmail().trim();
+        user.setEmail(trimmedEmail);
+        if (userRepository.findByEmail(trimmedEmail).isPresent()) {
             return Optional.empty();
         }
         return Optional.of(userRepository.save(user));
@@ -25,7 +32,10 @@ public class UserService {
 
     // Verify login credentials; returns the User if email & passwordHash match, otherwise empty Optional
     public Optional<User> login(String email, String passwordHash) {
-        return userRepository.findByEmail(email)
-                .filter(u -> u.getPasswordHash().equals(passwordHash));
+        if (email == null || email.isBlank() || passwordHash == null || passwordHash.isBlank()) {
+            return Optional.empty();
+        }
+        return userRepository.findByEmail(email.trim())
+                .filter(u -> passwordHash.equals(u.getPasswordHash()));
     }
 }

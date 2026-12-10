@@ -1,7 +1,11 @@
 package com.cituccs.studyflow.Service;
 
 import com.cituccs.studyflow.Entity.Schedule;
+import com.cituccs.studyflow.Entity.TimeBlock;
+import com.cituccs.studyflow.Repository.BlockNoteRepository;
 import com.cituccs.studyflow.Repository.ScheduleRepository;
+import com.cituccs.studyflow.Repository.SubmittedScheduleRepository;
+import com.cituccs.studyflow.Repository.TimeBlockRepository;
 import com.cituccs.studyflow.Repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -15,15 +19,35 @@ public class ScheduleService {
 
     private final ScheduleRepository scheduleRepository;
     private final UserRepository userRepository;
+    private final TimeBlockRepository timeBlockRepository;
+    private final BlockNoteRepository blockNoteRepository;
+    private final ReminderService reminderService;
+    private final SubmittedScheduleRepository submittedScheduleRepository;
 
-    public ScheduleService(ScheduleRepository scheduleRepository, UserRepository userRepository) {
+    public ScheduleService(ScheduleRepository scheduleRepository,
+                           UserRepository userRepository,
+                           TimeBlockRepository timeBlockRepository,
+                           BlockNoteRepository blockNoteRepository,
+                           ReminderService reminderService,
+                           SubmittedScheduleRepository submittedScheduleRepository) {
         this.scheduleRepository = scheduleRepository;
         this.userRepository = userRepository;
+        this.timeBlockRepository = timeBlockRepository;
+        this.blockNoteRepository = blockNoteRepository;
+        this.reminderService = reminderService;
+        this.submittedScheduleRepository = submittedScheduleRepository;
     }
 
-    // Create a new schedule for an existing user (returns empty Optional if user doesn't exist)
+    // Create a new active schedule for an existing user and deactivate their older schedules
+    @Transactional
     public Optional<Schedule> createSchedule(int userId, Schedule schedule) {
         return userRepository.findById(userId).map(user -> {
+            List<Schedule> existing = scheduleRepository.findByUser_UserID(userId);
+            for (Schedule s : existing) {
+                s.setActive(false);
+            }
+            scheduleRepository.saveAll(existing);
+
             schedule.setUser(user);
             schedule.setCreatedAt(LocalDateTime.now());
             schedule.setActive(true);
@@ -50,11 +74,19 @@ public class ScheduleService {
         });
     }
 
-    // Delete a schedule if it exists (returns true if deleted, false if not found)
+    // Cascade-deletes child time blocks (plus their notes & reminders) and submissions before deleting the schedule
+    @Transactional
     public boolean deleteSchedule(int scheduleId) {
         if (!scheduleRepository.existsById(scheduleId)) {
             return false;
         }
+        List<TimeBlock> blocks = timeBlockRepository.findByScheduleID(scheduleId);
+        for (TimeBlock block : blocks) {
+            blockNoteRepository.deleteAll(blockNoteRepository.findByBlockID(block.getBlockID()));
+            reminderService.deleteRemindersByBlockId(block.getBlockID());
+        }
+        timeBlockRepository.deleteAll(blocks);
+        submittedScheduleRepository.deleteAll(submittedScheduleRepository.findByScheduleID(scheduleId));
         scheduleRepository.deleteById(scheduleId);
         return true;
     }

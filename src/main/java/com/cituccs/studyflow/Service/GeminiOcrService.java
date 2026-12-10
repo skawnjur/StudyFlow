@@ -32,8 +32,9 @@ public class GeminiOcrService {
             2. Split compound days (like MWF, TTh, M-W-F, MTWThF) into SEPARATE objects, one per day.
             3. dayOfWeek must be one of: MON, TUE, WED, THU, FRI, SAT, SUN.
             4. startTime and endTime must be 24-hour HH:mm:ss format (e.g. "09:00:00", "13:30:00").
-            5. Use "TBA" for roomLocation if missing, and "" for courseCode if missing.
-            6. If the input is blank, unreadable, or not a schedule, return an empty array []. Do not invent classes.
+            5. blockType must be one of: CLASS (for lectures and labs), STUDY (for study sessions), or PERS (for personal activities).
+            6. Use "TBA" for roomLocation if missing, and "" for courseCode if missing.
+            7. If the input is blank, unreadable, or not a schedule, return an empty array []. Do not invent classes.
             """;
 
     private static final String USER_PROMPT =
@@ -155,7 +156,7 @@ public class GeminiOcrService {
         itemProperties.put("roomLocation", Map.of("type", "STRING"));
         itemProperties.put("blockType", Map.of(
                 "type", "STRING",
-                "enum", List.of("CLASS", "LAB", "STUDY", "OTHER")
+                "enum", List.of("CLASS", "STUDY", "PERS")
         ));
 
         Map<String, Object> responseSchema = Map.of(
