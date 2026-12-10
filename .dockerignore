@@ -1,0 +1,14 @@
+.git
+.gitignore
+.idea
+.vscode
+target
+frontend
+.env
+.env.*
+*.md
+*.json
+*.png
+*.jpg
+*.jpeg
+*.pdf
