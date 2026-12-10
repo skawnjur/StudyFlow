@@ -9,6 +9,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api")
@@ -31,18 +32,26 @@ public class TimeBlockController {
     }
 
     @PostMapping("/blocks")
-    public ResponseEntity<TimeBlock> createBlock(@RequestBody TimeBlock block) {
-        return timeBlockService.createBlock(block)
-                .map(ResponseEntity::ok)
-                .orElse(ResponseEntity.badRequest().build());
+    public ResponseEntity<?> createBlock(@RequestBody TimeBlock block) {
+        try {
+            return timeBlockService.createBlock(block)
+                    .<ResponseEntity<?>>map(ResponseEntity::ok)
+                    .orElseGet(() -> ResponseEntity.status(404).body(Map.of("error", "Schedule not found")));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(Map.of("error", ex.getMessage()));
+        }
     }
 
     @PutMapping("/blocks/{blockId}")
-    public ResponseEntity<TimeBlock> updateBlock(@PathVariable int blockId,
-                                                 @RequestBody TimeBlock updated) {
-        return timeBlockService.updateBlock(blockId, updated)
-                .map(ResponseEntity::ok)
-                .orElse(ResponseEntity.notFound().build());
+    public ResponseEntity<?> updateBlock(@PathVariable int blockId,
+                                         @RequestBody TimeBlock updated) {
+        try {
+            return timeBlockService.updateBlock(blockId, updated)
+                    .<ResponseEntity<?>>map(ResponseEntity::ok)
+                    .orElseGet(() -> ResponseEntity.notFound().build());
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(Map.of("error", ex.getMessage()));
+        }
     }
 
     @PutMapping("/blocks/{blockId}/verify")

@@ -2,10 +2,13 @@ package com.cituccs.studyflow.Controller;
 
 import com.cituccs.studyflow.Entity.SubmittedSchedule;
 import com.cituccs.studyflow.Service.SubmittedScheduleService;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api")
@@ -18,17 +21,39 @@ public class SubmittedScheduleController {
         this.submittedScheduleService = submittedScheduleService;
     }
 
-    // UC-01: Save uploaded/pasted schedule & return mock AI/OCR JSON
+    // UC-01: Process pasted text schedule via Gemini OCR & save unverified TimeBlocks
     @PostMapping("/schedules/{scheduleId}/submit")
-    public ResponseEntity<SubmittedSchedule> submitSchedule(@PathVariable int scheduleId,
-                                                            @RequestBody SubmittedSchedule submission) {
-        SubmittedSchedule saved = submittedScheduleService.submitSchedule(scheduleId, submission);
-        return ResponseEntity.ok(saved);
+    public ResponseEntity<?> submitSchedule(@PathVariable int scheduleId,
+                                            @RequestBody SubmittedSchedule submission) {
+        return submittedScheduleService.submitSchedule(scheduleId, submission)
+                .<ResponseEntity<?>>map(this::toSubmissionResponse)
+                .orElseGet(() -> ResponseEntity.status(404).body(Map.of("error", "Schedule not found")));
+    }
+
+    // UC-01: Process uploaded image (PNG/JPG/WEBP), PDF, or TXT/CSV schedule in memory
+    @PostMapping(value = "/schedules/{scheduleId}/submit/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<?> submitFileSchedule(@PathVariable int scheduleId,
+                                                @RequestParam("file") MultipartFile file) {
+        try {
+            return submittedScheduleService.submitFileSchedule(scheduleId, file)
+                    .<ResponseEntity<?>>map(this::toSubmissionResponse)
+                    .orElseGet(() -> ResponseEntity.status(404).body(Map.of("error", "Schedule not found")));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(Map.of("error", ex.getMessage()));
+        }
     }
 
     // Fetch all past schedule submissions for a given schedule
     @GetMapping("/schedules/{scheduleId}/submissions")
     public List<SubmittedSchedule> getSubmissions(@PathVariable int scheduleId) {
         return submittedScheduleService.getSubmissionsBySchedule(scheduleId);
+    }
+
+    // Return 422 Unprocessable Entity when AI parsing fails, while still returning the saved record & errorMessage
+    private ResponseEntity<?> toSubmissionResponse(SubmittedSchedule result) {
+        if ("FAILED".equalsIgnoreCase(result.getParsingStatus())) {
+            return ResponseEntity.status(422).body(result);
+        }
+        return ResponseEntity.ok(result);
     }
 }

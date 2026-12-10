@@ -3,26 +3,35 @@ package com.cituccs.studyflow.Service;
 import com.cituccs.studyflow.Entity.BlockNote;
 import com.cituccs.studyflow.Entity.TimeBlock;
 import com.cituccs.studyflow.Repository.BlockNoteRepository;
+import com.cituccs.studyflow.Repository.ScheduleRepository;
 import com.cituccs.studyflow.Repository.TimeBlockRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 
 @Service
 public class TimeBlockService {
 
+    private static final Set<String> VALID_PRIORITIES = Set.of("HIGH", "MED", "LOW", "NONE");
+
     private final TimeBlockRepository timeBlockRepository;
     private final BlockNoteRepository blockNoteRepository;
     private final ReminderService reminderService;
+    private final ScheduleRepository scheduleRepository;
 
     public TimeBlockService(TimeBlockRepository timeBlockRepository,
                             BlockNoteRepository blockNoteRepository,
-                            ReminderService reminderService) {
+                            ReminderService reminderService,
+                            ScheduleRepository scheduleRepository) {
         this.timeBlockRepository = timeBlockRepository;
         this.blockNoteRepository = blockNoteRepository;
         this.reminderService = reminderService;
+        this.scheduleRepository = scheduleRepository;
     }
 
     // --- TIME BLOCKS (UC-02 & UC-03) ---
@@ -31,16 +40,25 @@ public class TimeBlockService {
         return timeBlockRepository.findByScheduleID(scheduleId);
     }
 
-    // Returns empty Optional if scheduleID is invalid (<= 0)
+    // Validates scheduleID & time range; returns empty Optional if schedule does not exist
     public Optional<TimeBlock> createBlock(TimeBlock block) {
-        if (block.getScheduleID() <= 0) {
+        if (block == null || block.getScheduleID() <= 0) {
+            throw new IllegalArgumentException("A valid scheduleID is required.");
+        }
+        validateTimeRange(block.getStartTime(), block.getEndTime());
+        if (!scheduleRepository.existsById(block.getScheduleID())) {
             return Optional.empty();
         }
+        block.setPriorityLevel(normalizePriorityLevel(block.getPriorityLevel()));
         return Optional.of(timeBlockRepository.save(block));
     }
 
     public Optional<TimeBlock> updateBlock(int blockId, TimeBlock updated) {
         return timeBlockRepository.findById(blockId).map(existing -> {
+            LocalTime effectiveStart = updated.getStartTime() != null ? updated.getStartTime() : existing.getStartTime();
+            LocalTime effectiveEnd = updated.getEndTime() != null ? updated.getEndTime() : existing.getEndTime();
+            validateTimeRange(effectiveStart, effectiveEnd);
+
             if (updated.getBlockType() != null) existing.setBlockType(updated.getBlockType());
             if (updated.getCourseCode() != null) existing.setCourseCode(updated.getCourseCode());
             if (updated.getTitle() != null) existing.setTitle(updated.getTitle());
@@ -48,9 +66,11 @@ public class TimeBlockService {
             if (updated.getStartTime() != null) existing.setStartTime(updated.getStartTime());
             if (updated.getEndTime() != null) existing.setEndTime(updated.getEndTime());
             if (updated.getRoomLocation() != null) existing.setRoomLocation(updated.getRoomLocation());
-            if (updated.getPriorityLevel() != null) existing.setPriorityLevel(updated.getPriorityLevel());
+            if (updated.getPriorityLevel() != null) {
+                existing.setPriorityLevel(normalizePriorityLevel(updated.getPriorityLevel()));
+            }
             if (updated.getColorHex() != null) existing.setColorHex(updated.getColorHex());
-            existing.setVerified(updated.isVerified());
+            // Preserve existing.isVerified() so normal edits never silently un-verify a block; use /verify instead
             return timeBlockRepository.save(existing);
         });
     }
@@ -72,6 +92,29 @@ public class TimeBlockService {
         reminderService.deleteRemindersByBlockId(blockId);
         timeBlockRepository.deleteById(blockId);
         return true;
+    }
+
+    private void validateTimeRange(LocalTime startTime, LocalTime endTime) {
+        if (startTime == null || endTime == null) {
+            throw new IllegalArgumentException("Both startTime and endTime are required.");
+        }
+        if (!startTime.isBefore(endTime)) {
+            throw new IllegalArgumentException("endTime must be after startTime.");
+        }
+    }
+
+    private String normalizePriorityLevel(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "NONE";
+        }
+        String upper = raw.trim().toUpperCase(Locale.ENGLISH);
+        if ("MEDIUM".equals(upper)) {
+            return "MED";
+        }
+        if (VALID_PRIORITIES.contains(upper)) {
+            return upper;
+        }
+        throw new IllegalArgumentException("priorityLevel must be one of: HIGH, MED, LOW, NONE.");
     }
 
     // --- BLOCK NOTES (UC-04) ---
