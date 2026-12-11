@@ -11,13 +11,14 @@ export class ApiError extends Error {
   }
 }
 
-export async function request(path, { method = 'GET', body } = {}) {
+// body = JSON object, form = FormData (the browser sets the multipart header itself)
+export async function request(path, { method = 'GET', body, form } = {}) {
   let res
   try {
     res = await fetch(`${BASE}${path}`, {
       method,
       headers: body ? { 'Content-Type': 'application/json' } : undefined,
-      body: body ? JSON.stringify(body) : undefined,
+      body: form ?? (body ? JSON.stringify(body) : undefined),
     })
   } catch {
     throw new ApiError('Cannot reach the server. Make sure the backend is running.', 0)
@@ -32,7 +33,7 @@ export async function request(path, { method = 'GET', body } = {}) {
   }
 
   if (!res.ok) {
-    throw new ApiError(data?.error ?? `Request failed (${res.status})`, res.status)
+    throw new ApiError(data?.error ?? data?.errorMessage ?? `Request failed (${res.status})`, res.status)
   }
   return data
 }
