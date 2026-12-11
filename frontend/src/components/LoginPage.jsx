@@ -148,7 +148,7 @@ export default function LoginPage() {
           </button>
         </form>
 
-        <p className="auth-footnote">Built for Pansit. Your schedule stays private.</p>
+        <p className="auth-footnote">Built for university students. Your schedule stays private.</p>
       </section>
     </main>
   )
