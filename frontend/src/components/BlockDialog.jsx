@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import BlockExtras from './BlockExtras'
+import { useBlockExtras } from '../hooks/useBlockExtras'
 import {
   DAYS,
   END_HOUR,
@@ -36,6 +38,7 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const firstRef = useRef(null)
+  const extras = useBlockExtras(block?.blockID)
 
   useEffect(() => {
     firstRef.current?.focus()
@@ -60,8 +63,8 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
 
     setBusy(true)
     setError('')
-    try {
-      await onSave({
+        try {
+      const saved = await onSave({
         blockType: type,
         courseCode: type === 'CLASS' ? code.trim() : '',
         title: title.trim(),
@@ -73,6 +76,11 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
         colorHex: color,
         verified: true, // typed in by hand, so no AI verification is needed
       })
+      try {
+        await extras.save(saved?.blockID ?? block?.blockID)
+      } catch (err) {
+        window.alert(`Block saved, but the checklist/reminders could not be saved: ${err.message}`)
+      }
       onClose()
     } catch (err) {
       setError(err.message)
@@ -208,7 +216,7 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
             ))}
           </div>
         </div>
-
+              <BlockExtras extras={extras} />
         {error && (
           <p className="form-error" role="alert">
             {error}

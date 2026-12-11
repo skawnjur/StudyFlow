@@ -1,23 +1,41 @@
-import { useAuth } from './context/AuthContext' // CHANGED
-import { ScheduleProvider } from './context/ScheduleContext' // CHANGED
-import LoginPage from './components/LoginPage' // CHANGED
-import TopNavbar from './components/TopNavbar' // CHANGED
-import BottomTabBar from './components/BottomTabBar' // CHANGED (new: phone bottom bar)
-import DashboardPage from './pages/DashboardPage' // CHANGED
+import { useState } from 'react'
+import { useAuth } from './context/AuthContext'
+import { ScheduleProvider, useSchedules } from './context/ScheduleContext'
+import LoginPage from './components/LoginPage'
+import TopNavbar from './components/TopNavbar'
+import BottomTabBar from './components/BottomTabBar'
+import DashboardPage from './pages/DashboardPage'
+import ImportVerify from './components/ImportVerify'
 
-// CHANGED: replaced the Vite demo page.
-// Logged out -> Login/Register. Logged in -> top bar + dashboard (+ bottom tab bar on phones).
-function App() {
-  const { user } = useAuth()
-
-  if (!user) return <LoginPage />
+// Lives inside ScheduleProvider so it can read the selected schedule.
+function Shell() {
+  const { activeSchedule } = useSchedules()
+  const [importing, setImporting] = useState(false)
+  const openImport = activeSchedule ? () => setImporting(true) : undefined
 
   return (
-    // key resets the schedule state if a different user logs in
+    <>
+      <TopNavbar>
+        <button type="button" className="btn btn-outline" disabled={!openImport} onClick={openImport}>
+          Import Schedule (AI)
+        </button>
+      </TopNavbar>
+      {importing && activeSchedule ? (
+        <ImportVerify scheduleId={activeSchedule.scheduleID} onClose={() => setImporting(false)} />
+      ) : (
+        <DashboardPage />
+      )}
+      <BottomTabBar onImport={openImport} />
+    </>
+  )
+}
+
+function App() {
+  const { user } = useAuth()
+  if (!user) return <LoginPage />
+  return (
     <ScheduleProvider key={user.userID} userId={user.userID}>
-      <TopNavbar>{/* Aljun: put the "Import Schedule (AI)" button here */}</TopNavbar>
-      <DashboardPage />
-      <BottomTabBar /> {/* CHANGED. Aljun: <BottomTabBar onImport={...} /> enables the Import tab */}
+      <Shell />
     </ScheduleProvider>
   )
 }
