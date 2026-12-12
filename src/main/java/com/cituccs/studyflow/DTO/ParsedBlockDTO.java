@@ -13,6 +13,7 @@ public class ParsedBlockDTO {
     private String endTime;
     private String roomLocation;
     private String blockType;
+    private String priorityLevel;
 
     public ParsedBlockDTO() {}
 
@@ -70,5 +71,13 @@ public class ParsedBlockDTO {
 
     public void setBlockType(String blockType) {
         this.blockType = blockType;
+    }
+
+    public String getPriorityLevel() {
+        return priorityLevel;
+    }
+
+    public void setPriorityLevel(String priorityLevel) {
+        this.priorityLevel = priorityLevel;
     }
 }

@@ -24,8 +24,9 @@ public class SubmittedScheduleController {
     // UC-01: Process pasted text schedule via Gemini OCR & save unverified TimeBlocks
     @PostMapping("/schedules/{scheduleId}/submit")
     public ResponseEntity<?> submitSchedule(@PathVariable int scheduleId,
-                                            @RequestBody SubmittedSchedule submission) {
-        return submittedScheduleService.submitSchedule(scheduleId, submission)
+                                            @RequestBody SubmittedSchedule submission,
+                                            @RequestParam(name = "replaceExisting", defaultValue = "true") boolean replaceExisting) {
+        return submittedScheduleService.submitSchedule(scheduleId, submission, replaceExisting)
                 .<ResponseEntity<?>>map(this::toSubmissionResponse)
                 .orElseGet(() -> ResponseEntity.status(404).body(Map.of("error", "Schedule not found")));
     }
@@ -33,9 +34,10 @@ public class SubmittedScheduleController {
     // UC-01: Process uploaded image (PNG/JPG/WEBP), PDF, or TXT/CSV schedule in memory
     @PostMapping(value = "/schedules/{scheduleId}/submit/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<?> submitFileSchedule(@PathVariable int scheduleId,
-                                                @RequestParam("file") MultipartFile file) {
+                                                @RequestParam("file") MultipartFile file,
+                                                @RequestParam(name = "replaceExisting", defaultValue = "true") boolean replaceExisting) {
         try {
-            return submittedScheduleService.submitFileSchedule(scheduleId, file)
+            return submittedScheduleService.submitFileSchedule(scheduleId, file, replaceExisting)
                     .<ResponseEntity<?>>map(this::toSubmissionResponse)
                     .orElseGet(() -> ResponseEntity.status(404).body(Map.of("error", "Schedule not found")));
         } catch (IllegalArgumentException ex) {

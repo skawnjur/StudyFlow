@@ -84,6 +84,7 @@ public class SubmittedSchedule {
         this.parsingStatus = parsingStatus;
     }
 
+
     public String getErrorMessage() {
         return errorMessage;
     }

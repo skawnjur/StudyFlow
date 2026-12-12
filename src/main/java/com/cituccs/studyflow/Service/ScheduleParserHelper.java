@@ -28,6 +28,7 @@ public class ScheduleParserHelper {
     );
 
     private static final Set<String> VALID_BLOCK_TYPES = Set.of("CLASS", "STUDY", "PERS");
+    private static final Set<String> VALID_PRIORITY_LEVELS = Set.of("HIGH", "MED", "LOW", "NONE");
     private static final Pattern CODE_FENCE = Pattern.compile("^```(?:json)?\\s*(.*?)\\s*```$", Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
 
     private static final List<DateTimeFormatter> TIME_PATTERNS = List.of(
@@ -74,6 +75,7 @@ public class ScheduleParserHelper {
             String title = cleanOrDefault(dto.getTitle(), courseCode.isEmpty() ? "Untitled Class" : courseCode);
             String room = cleanOrDefault(dto.getRoomLocation(), "TBA");
             String blockType = normalizeBlockType(dto.getBlockType());
+            String priorityLevel = normalizePriorityLevel(dto.getPriorityLevel());
             String colorHex = pickColor(courseCode.isEmpty() ? title : courseCode);
 
             // Create one separate TimeBlock row for each individual day
@@ -93,7 +95,7 @@ public class ScheduleParserHelper {
                 block.setStartTime(startTime);
                 block.setEndTime(endTime);
                 block.setRoomLocation(room);
-                block.setPriorityLevel("MED");
+                block.setPriorityLevel(priorityLevel);
                 block.setColorHex(colorHex);
                 block.setVerified(false); // Always requires student verification
                 blocks.add(block);
@@ -242,6 +244,20 @@ public class ScheduleParserHelper {
             return normalized;
         }
         return "CLASS";
+    }
+
+    private String normalizePriorityLevel(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "MED";
+        }
+        String normalized = raw.trim().toUpperCase(Locale.ENGLISH);
+        if ("MEDIUM".equals(normalized)) {
+            return "MED";
+        }
+        if (VALID_PRIORITY_LEVELS.contains(normalized)) {
+            return normalized;
+        }
+        return "MED";
     }
 
     private String pickColor(String seed) {

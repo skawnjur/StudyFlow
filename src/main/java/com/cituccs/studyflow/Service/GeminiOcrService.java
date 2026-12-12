@@ -34,7 +34,12 @@ public class GeminiOcrService {
             4. startTime and endTime must be 24-hour HH:mm:ss format (e.g. "09:00:00", "13:30:00").
             5. blockType must be one of: CLASS (for lectures and labs), STUDY (for study sessions), or PERS (for personal activities).
             6. Use "TBA" for roomLocation if missing, and "" for courseCode if missing.
-            7. If the input is blank, unreadable, or not a schedule, return an empty array []. Do not invent classes.
+            7. Assign priorityLevel as HIGH, MED, or LOW using these rules:
+               - HIGH: Core/major technical courses with lab units (Lab Units > 0), heavy programming/networking/math/engineering courses (e.g., App Dev, Networking, Discrete Structures, Capstone, or 3-hour lab sessions).
+               - MED: Standard core major lecture courses without labs (e.g., Project Management, Testing & QA, theory lectures).
+               - LOW: General Education (GE), humanities, social sciences, PE, NSTP, or minor subjects (e.g., Rizal, Ethics, PE).
+               - Keep the exact same priorityLevel across all sessions of the same courseCode (e.g., both sessions of CSIT321 must share the same priorityLevel).
+            8. If the input is blank, unreadable, or not a schedule, return an empty array []. Do not invent classes.
             """;
 
     private static final String USER_PROMPT =
@@ -144,6 +149,23 @@ public class GeminiOcrService {
     }
 
     private Map<String, Object> buildRequestBody(List<Map<String, Object>> userParts) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("system_instruction", Map.of(
+                "parts", List.of(Map.of("text", SYSTEM_INSTRUCTION))
+        ));
+        body.put("contents", List.of(Map.of(
+                "role", "user",
+                "parts", userParts
+        )));
+        body.put("generationConfig", Map.of(
+                "temperature", 0.1,
+                "responseMimeType", "application/json",
+                "responseSchema", buildResponseSchema()
+        ));
+        return body;
+    }
+
+    private Map<String, Object> buildResponseSchema() {
         Map<String, Object> itemProperties = new LinkedHashMap<>();
         itemProperties.put("courseCode", Map.of("type", "STRING"));
         itemProperties.put("title", Map.of("type", "STRING"));
@@ -158,30 +180,19 @@ public class GeminiOcrService {
                 "type", "STRING",
                 "enum", List.of("CLASS", "STUDY", "PERS")
         ));
+        itemProperties.put("priorityLevel", Map.of(
+                "type", "STRING",
+                "enum", List.of("HIGH", "MED", "LOW")
+        ));
 
-        Map<String, Object> responseSchema = Map.of(
+        return Map.of(
                 "type", "ARRAY",
                 "items", Map.of(
                         "type", "OBJECT",
                         "properties", itemProperties,
-                        "required", List.of("title", "dayOfWeek", "startTime", "endTime")
+                        "required", List.of("title", "dayOfWeek", "startTime", "endTime", "priorityLevel")
                 )
         );
-
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("system_instruction", Map.of(
-                "parts", List.of(Map.of("text", SYSTEM_INSTRUCTION))
-        ));
-        body.put("contents", List.of(Map.of(
-                "role", "user",
-                "parts", userParts
-        )));
-        body.put("generationConfig", Map.of(
-                "temperature", 0.1,
-                "responseMimeType", "application/json",
-                "responseSchema", responseSchema
-        ));
-        return body;
     }
 
     private String extractTextFromResponse(String responseBody) {
@@ -212,9 +223,9 @@ public class GeminiOcrService {
 
     private String generateMockJson() {
         return "["
-                + "{\"courseCode\":\"CSIT321\",\"title\":\"App Dev\",\"dayOfWeek\":\"MON\",\"startTime\":\"09:00:00\",\"endTime\":\"10:30:00\",\"roomLocation\":\"NGE 201\",\"blockType\":\"CLASS\"},"
-                + "{\"courseCode\":\"CSIT340\",\"title\":\"Networking\",\"dayOfWeek\":\"WED\",\"startTime\":\"13:00:00\",\"endTime\":\"14:30:00\",\"roomLocation\":\"GLE 302\",\"blockType\":\"CLASS\"},"
-                + "{\"courseCode\":\"CSIT360\",\"title\":\"AI Fundamentals\",\"dayOfWeek\":\"FRI\",\"startTime\":\"10:30:00\",\"endTime\":\"12:00:00\",\"roomLocation\":\"NGE 305\",\"blockType\":\"CLASS\"}"
+                + "{\"courseCode\":\"CSIT321\",\"title\":\"App Dev\",\"dayOfWeek\":\"MON\",\"startTime\":\"09:00:00\",\"endTime\":\"10:30:00\",\"roomLocation\":\"NGE 201\",\"blockType\":\"CLASS\",\"priorityLevel\":\"HIGH\"},"
+                + "{\"courseCode\":\"CSIT340\",\"title\":\"Networking\",\"dayOfWeek\":\"WED\",\"startTime\":\"13:00:00\",\"endTime\":\"14:30:00\",\"roomLocation\":\"GLE 302\",\"blockType\":\"CLASS\",\"priorityLevel\":\"HIGH\"},"
+                + "{\"courseCode\":\"CSIT360\",\"title\":\"AI Fundamentals\",\"dayOfWeek\":\"FRI\",\"startTime\":\"10:30:00\",\"endTime\":\"12:00:00\",\"roomLocation\":\"NGE 305\",\"blockType\":\"CLASS\",\"priorityLevel\":\"MED\"}"
                 + "]";
     }
 }
