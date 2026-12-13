@@ -2,18 +2,23 @@ package com.cituccs.studyflow.Service;
 
 import com.cituccs.studyflow.Entity.SubmittedSchedule;
 import com.cituccs.studyflow.Entity.TimeBlock;
+import com.cituccs.studyflow.Repository.BlockNoteRepository;
 import com.cituccs.studyflow.Repository.ScheduleRepository;
 import com.cituccs.studyflow.Repository.SubmittedScheduleRepository;
 import com.cituccs.studyflow.Repository.TimeBlockRepository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 
 @Service
 public class SubmittedScheduleService {
@@ -21,23 +26,38 @@ public class SubmittedScheduleService {
     private final SubmittedScheduleRepository submittedScheduleRepository;
     private final ScheduleRepository scheduleRepository;
     private final TimeBlockRepository timeBlockRepository;
+    private final BlockNoteRepository blockNoteRepository;
+    private final ReminderService reminderService;
     private final GeminiOcrService geminiOcrService;
     private final ScheduleParserHelper scheduleParserHelper;
+    private final TransactionTemplate transactionTemplate;
 
     public SubmittedScheduleService(SubmittedScheduleRepository submittedScheduleRepository,
                                     ScheduleRepository scheduleRepository,
                                     TimeBlockRepository timeBlockRepository,
+                                    BlockNoteRepository blockNoteRepository,
+                                    ReminderService reminderService,
                                     GeminiOcrService geminiOcrService,
-                                    ScheduleParserHelper scheduleParserHelper) {
+                                    ScheduleParserHelper scheduleParserHelper,
+                                    TransactionTemplate transactionTemplate) {
         this.submittedScheduleRepository = submittedScheduleRepository;
         this.scheduleRepository = scheduleRepository;
         this.timeBlockRepository = timeBlockRepository;
+        this.blockNoteRepository = blockNoteRepository;
+        this.reminderService = reminderService;
         this.geminiOcrService = geminiOcrService;
         this.scheduleParserHelper = scheduleParserHelper;
+        this.transactionTemplate = transactionTemplate;
     }
 
     // UC-01: Process pasted text schedule via Gemini OCR & persist unverified TimeBlocks
     public Optional<SubmittedSchedule> submitSchedule(int scheduleId, SubmittedSchedule submission) {
+        return submitSchedule(scheduleId, submission, true);
+    }
+
+    public Optional<SubmittedSchedule> submitSchedule(int scheduleId,
+                                                      SubmittedSchedule submission,
+                                                      boolean replaceExisting) {
         if (!scheduleRepository.existsById(scheduleId)) {
             return Optional.empty();
         }
@@ -51,7 +71,7 @@ public class SubmittedScheduleService {
 
         try {
             String rawAiJson = geminiOcrService.extractFromText(rawText);
-            return Optional.of(saveParsedBlocksAndComplete(saved, rawAiJson));
+            return Optional.of(saveParsedBlocksAndComplete(saved, rawAiJson, replaceExisting));
         } catch (IllegalStateException ex) {
             return Optional.of(markAsFailed(saved, ex.getMessage()));
         }
@@ -59,6 +79,12 @@ public class SubmittedScheduleService {
 
     // UC-01: Process uploaded schedule image (PNG/JPG/WEBP), PDF, or TXT/CSV in memory
     public Optional<SubmittedSchedule> submitFileSchedule(int scheduleId, MultipartFile file) {
+        return submitFileSchedule(scheduleId, file, true);
+    }
+
+    public Optional<SubmittedSchedule> submitFileSchedule(int scheduleId,
+                                                          MultipartFile file,
+                                                          boolean replaceExisting) {
         if (!scheduleRepository.existsById(scheduleId)) {
             return Optional.empty();
         }
@@ -89,7 +115,7 @@ public class SubmittedScheduleService {
             } else {
                 rawAiJson = geminiOcrService.extractFromFile(fileBytes, mimeType);
             }
-            return Optional.of(saveParsedBlocksAndComplete(saved, rawAiJson));
+            return Optional.of(saveParsedBlocksAndComplete(saved, rawAiJson, replaceExisting));
         } catch (IllegalStateException ex) {
             return Optional.of(markAsFailed(saved, ex.getMessage()));
         }
@@ -115,24 +141,84 @@ public class SubmittedScheduleService {
         return submittedScheduleRepository.save(record);
     }
 
-    private SubmittedSchedule saveParsedBlocksAndComplete(SubmittedSchedule saved, String rawAiJson) {
-        List<TimeBlock> parsedBlocks = scheduleParserHelper.parseToTimeBlocks(rawAiJson, saved.getScheduleID());
+    private SubmittedSchedule saveParsedBlocksAndComplete(SubmittedSchedule saved,
+                                                          String rawAiJson,
+                                                          boolean replaceExisting) {
+        int scheduleId = saved.getScheduleID();
+        List<TimeBlock> parsedBlocks = scheduleParserHelper.parseToTimeBlocks(rawAiJson, scheduleId);
         if (parsedBlocks.isEmpty()) {
             throw new IllegalStateException(
                     "No valid schedule classes were found. Please upload a clearer image/PDF or paste your schedule text."
             );
         }
 
-        // Save all unverified TimeBlocks (isVerified = false) to MySQL
-        List<TimeBlock> persistedBlocks = timeBlockRepository.saveAll(parsedBlocks);
+        // Only mutate existing TimeBlocks AFTER Gemini returns valid parsed blocks
+        return transactionTemplate.execute(status -> {
+            List<TimeBlock> blocksToSave;
+            if (replaceExisting) {
+                deleteExistingClassBlocks(scheduleId);
+                blocksToSave = parsedBlocks;
+            } else {
+                blocksToSave = filterOutDuplicates(scheduleId, parsedBlocks);
+            }
 
-        saved.setRawAiJson(scheduleParserHelper.toJson(persistedBlocks));
-        saved.setParsingStatus("COMPLETED");
-        saved.setErrorMessage(null);
+            // Keep verified = false on newly imported blocks for UC-02 Review & Verify
+            for (TimeBlock block : blocksToSave) {
+                block.setVerified(false);
+            }
 
-        SubmittedSchedule completed = submittedScheduleRepository.save(saved);
-        completed.setParsedBlocks(persistedBlocks);
-        return completed;
+            List<TimeBlock> persistedBlocks = blocksToSave.isEmpty()
+                    ? List.of()
+                    : timeBlockRepository.saveAll(blocksToSave);
+
+            saved.setRawAiJson(scheduleParserHelper.toJson(persistedBlocks));
+            saved.setParsingStatus("COMPLETED");
+            saved.setErrorMessage(null);
+
+            SubmittedSchedule completed = submittedScheduleRepository.save(saved);
+            completed.setParsedBlocks(persistedBlocks);
+            return completed;
+        });
+    }
+
+    // Safely delete only existing CLASS blocks (plus child notes & reminders); never delete manual STUDY or PERS blocks
+    private void deleteExistingClassBlocks(int scheduleId) {
+        List<TimeBlock> existingClassBlocks =
+                timeBlockRepository.findByScheduleIDAndBlockTypeIgnoreCase(scheduleId, "CLASS");
+        if (existingClassBlocks.isEmpty()) {
+            return;
+        }
+        for (TimeBlock block : existingClassBlocks) {
+            blockNoteRepository.deleteAll(blockNoteRepository.findByBlockID(block.getBlockID()));
+            reminderService.deleteRemindersByBlockId(block.getBlockID());
+        }
+        timeBlockRepository.deleteAll(existingClassBlocks);
+        timeBlockRepository.flush();
+    }
+
+    // Skip exact duplicates matching (dayOfWeek, startTime, endTime, courseCode) when appending
+    private List<TimeBlock> filterOutDuplicates(int scheduleId, List<TimeBlock> parsedBlocks) {
+        List<TimeBlock> existingBlocks = timeBlockRepository.findByScheduleID(scheduleId);
+        Set<String> existingKeys = new HashSet<>();
+        for (TimeBlock existing : existingBlocks) {
+            existingKeys.add(buildDuplicateKey(existing));
+        }
+
+        List<TimeBlock> uniqueBlocks = new ArrayList<>();
+        for (TimeBlock candidate : parsedBlocks) {
+            if (existingKeys.add(buildDuplicateKey(candidate))) {
+                uniqueBlocks.add(candidate);
+            }
+        }
+        return uniqueBlocks;
+    }
+
+    private String buildDuplicateKey(TimeBlock block) {
+        String day = block.getDayOfWeek() != null ? block.getDayOfWeek().trim().toUpperCase(Locale.ENGLISH) : "";
+        String start = block.getStartTime() != null ? block.getStartTime().toString() : "";
+        String end = block.getEndTime() != null ? block.getEndTime().toString() : "";
+        String course = block.getCourseCode() != null ? block.getCourseCode().trim().toUpperCase(Locale.ENGLISH) : "";
+        return day + "|" + start + "|" + end + "|" + course;
     }
 
     private SubmittedSchedule markAsFailed(SubmittedSchedule saved, String message) {

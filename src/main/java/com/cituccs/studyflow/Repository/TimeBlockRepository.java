@@ -6,4 +6,5 @@ import java.util.List;
 
 public interface TimeBlockRepository extends JpaRepository<TimeBlock, Integer> {
     List<TimeBlock> findByScheduleID(int scheduleID);
+    List<TimeBlock> findByScheduleIDAndBlockTypeIgnoreCase(int scheduleID, String blockType);
 }
