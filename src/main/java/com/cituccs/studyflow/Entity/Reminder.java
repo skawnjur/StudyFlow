@@ -1,6 +1,8 @@
 package com.cituccs.studyflow.Entity;
 
 import jakarta.persistence.*;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "reminder")
@@ -15,6 +17,8 @@ public class Reminder {
 
     private int offsetMinutes;
     private boolean isSent;
+    private LocalDate lastTriggeredForDate;
+    private LocalDateTime lastTriggeredAt;
 
     public Reminder() {}
 
@@ -48,5 +52,21 @@ public class Reminder {
 
     public void setSent(boolean sent) {
         isSent = sent;
+    }
+
+    public LocalDate getLastTriggeredForDate() {
+        return lastTriggeredForDate;
+    }
+
+    public void setLastTriggeredForDate(LocalDate lastTriggeredForDate) {
+        this.lastTriggeredForDate = lastTriggeredForDate;
+    }
+
+    public LocalDateTime getLastTriggeredAt() {
+        return lastTriggeredAt;
+    }
+
+    public void setLastTriggeredAt(LocalDateTime lastTriggeredAt) {
+        this.lastTriggeredAt = lastTriggeredAt;
     }
 }
