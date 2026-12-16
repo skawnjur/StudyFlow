@@ -3,6 +3,8 @@
 export const START_HOUR = 7 // grid starts at 7 AM
 export const END_HOUR = 21 // ...and ends at 9 PM
 export const HOUR_PX = 40 // height of one hour row // CHANGED: 56 -> 40 to match the Figma row height
+export const MIN_BLOCK_PX = 24 // minimum visual height so short timed blocks never clip text
+export const QUICK_MAX_MINUTES = 30 // short non-class blocks (<= 30 min) go to the top Quick strip
 
 export const DAYS = [
   { key: 'MON', short: 'MON', long: 'Monday' },
@@ -97,11 +99,33 @@ export function gridBounds(blocks) {
   }
 }
 
-// Places one day's blocks on the grid. Blocks that overlap in time are put side by side in "lanes".
-// Returns [{ block, start, end, lane, lanes }] clamped to the visible [startHour, endHour] range.
+// Non-class blocks that are short (<= 30 min) or outside main grid hours (before 7 AM / after 9 PM)
+// live in the top "Quick" strip so they never get clipped or stretch the grid with empty rows.
+export function isQuickBlock(block) {
+  if (block.blockType === 'CLASS') return false
+  const s = toMinutes(block.startTime)
+  const e = toMinutes(block.endTime)
+  if (Number.isNaN(s) || Number.isNaN(e) || e <= s) return false
+  return e - s <= QUICK_MAX_MINUTES || s < START_HOUR * 60 || e > END_HOUR * 60
+}
+
+export function splitQuickBlocks(blocks) {
+  const quickBlocks = []
+  const gridBlocks = []
+  for (const b of blocks) {
+    if (isQuickBlock(b)) quickBlocks.push(b)
+    else gridBlocks.push(b)
+  }
+  quickBlocks.sort((a, b) => toMinutes(a.startTime) - toMinutes(b.startTime) || toMinutes(a.endTime) - toMinutes(b.endTime))
+  return { quickBlocks, gridBlocks }
+}
+
+// Places one day's blocks on the grid. Blocks that overlap in time (or visually due to MIN_BLOCK_PX)
+// are put side by side in "lanes". Returns [{ block, start, end, lane, lanes }] clamped to [startHour, endHour].
 export function layoutDay(blocks, startHour = START_HOUR, endHour = END_HOUR) {
   const lo = startHour * 60
   const hi = endHour * 60
+  const minVisualMin = Math.ceil((MIN_BLOCK_PX / HOUR_PX) * 60)
   const items = blocks
     .map((block) => ({
       block,
@@ -124,16 +148,17 @@ export function layoutDay(blocks, startHour = START_HOUR, endHour = END_HOUR) {
   }
 
   for (const it of items) {
+    const visualEnd = Math.max(it.end, it.start + minVisualMin)
     if (cluster.length && it.start >= clusterEnd) flush()
     let lane = laneEnds.findIndex((end) => end <= it.start)
     if (lane === -1) {
       lane = laneEnds.length
-      laneEnds.push(it.end)
+      laneEnds.push(visualEnd)
     } else {
-      laneEnds[lane] = it.end
+      laneEnds[lane] = visualEnd
     }
     cluster.push({ ...it, lane })
-    clusterEnd = Math.max(clusterEnd, it.end)
+    clusterEnd = Math.max(clusterEnd, visualEnd)
   }
   flush()
   return out

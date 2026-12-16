@@ -158,7 +158,13 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
             ref={type === 'CLASS' ? undefined : firstRef}
             type="text"
             maxLength={100}
-            placeholder={type === 'CLASS' ? 'e.g. Database Systems' : 'e.g. Review for finals'}
+            placeholder={
+              type === 'CLASS'
+                ? 'e.g. Database Systems'
+                : type === 'PERSONAL'
+                  ? 'e.g. Gym, Errands, or BB Time'
+                  : 'e.g. Review for finals'
+            }
             value={title}
             onChange={(e) => setTitle(e.target.value)}
           />
