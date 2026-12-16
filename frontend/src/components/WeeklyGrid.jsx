@@ -8,14 +8,13 @@ import {
   START_HOUR,
   currentWeek,
   formatTime,
+  gridBounds,
   hourLabel,
   layoutDay,
   minutesToInput,
   safeColor,
 } from '../lib/blockUtils'
 import BlockDialog from './BlockDialog'
-
-const HOURS = Array.from({ length: END_HOUR - START_HOUR }, (_, i) => START_HOUR + i)
 
 // CHANGED: phones start in Day view, desktop starts in Week view (the toggle can switch either way)
 const startView = () => (window.matchMedia('(max-width: 720px)').matches ? 'day' : 'week')
@@ -63,17 +62,33 @@ export default function WeeklyGrid({ scheduleId }) {
   // CHANGED: heading + count follow the view (Figma: "Tuesday / 2 blocks scheduled")
   const shownCount = view === 'day' ? byDay[selected.key].length : blocks.length
 
+  const { startHour, endHour } = useMemo(() => gridBounds(blocks), [blocks])
+  const hours = useMemo(
+    () => Array.from({ length: endHour - startHour }, (_, i) => startHour + i),
+    [startHour, endHour],
+  )
+
   function openNew(dayKey, startMin) {
-    const start = Math.min(startMin, END_HOUR * 60 - 30)
-    const end = Math.min(start + 60, END_HOUR * 60)
-    setDialog({ defaults: { day: dayKey, start: minutesToInput(start), end: minutesToInput(end) } })
+    const outsideClassHours = startMin < START_HOUR * 60 || startMin >= END_HOUR * 60
+    const maxStart = outsideClassHours ? 23 * 60 + 30 : END_HOUR * 60 - 30
+    const maxEnd = outsideClassHours ? 23 * 60 + 59 : END_HOUR * 60
+    const start = Math.min(startMin, maxStart)
+    const end = Math.min(start + 60, maxEnd)
+    setDialog({
+      defaults: {
+        day: dayKey,
+        start: minutesToInput(start),
+        end: minutesToInput(end),
+        type: outsideClassHours ? 'STUDY' : 'CLASS',
+      },
+    })
   }
 
   // Click on an empty part of a day column -> start time = the clicked spot, snapped down to 30 minutes
   function handleColumnClick(e, dayKey) {
     const y = e.clientY - e.currentTarget.getBoundingClientRect().top
     const half = Math.floor((y / HOUR_PX) * 2)
-    openNew(dayKey, START_HOUR * 60 + half * 30)
+    openNew(dayKey, startHour * 60 + half * 30)
   }
 
   const closeDialog = () => setDialog(null)
@@ -139,7 +154,7 @@ export default function WeeklyGrid({ scheduleId }) {
 
       <div className={`week-card view-${view}`}> {/* CHANGED: view-day / view-week drives the layout in grid.css */}
         <div className="week-scroll">
-          <div className="week-inner" style={{ '--hour-h': `${HOUR_PX}px`, '--hours': HOURS.length }}>
+          <div className="week-inner" style={{ '--hour-h': `${HOUR_PX}px`, '--hours': hours.length }}>
             <div className="week-head">
               <div className="head-cell" />
               {DAYS.map((d, i) => (
@@ -152,7 +167,7 @@ export default function WeeklyGrid({ scheduleId }) {
 
             <div className="week-body">
               <div className="time-col">
-                {HOURS.map((h) => (
+                {hours.map((h) => (
                   <div key={h} className="time-label">
                     {hourLabel(h)}
                   </div>
@@ -165,7 +180,7 @@ export default function WeeklyGrid({ scheduleId }) {
                   className={`day-col${i === selectedDay ? ' is-selected' : ''}${i === week.todayIndex ? ' is-today' : ''}`}
                   onClick={(e) => handleColumnClick(e, d.key)}
                 >
-                  {layoutDay(byDay[d.key]).map(({ block, start, end, lane, lanes }) => {
+                  {layoutDay(byDay[d.key], startHour, endHour).map(({ block, start, end, lane, lanes }) => {
                     const height = ((end - start) / 60) * HOUR_PX
                     const room = roomText(block)
                     // CHANGED: short blocks drop lines so nothing gets cut off (<30px: name only, <58px: name + time)
@@ -179,7 +194,7 @@ export default function WeeklyGrid({ scheduleId }) {
                         title={tip}
                         style={{
                           '--c': safeColor(block.colorHex, block.blockType),
-                          top: ((start - START_HOUR * 60) / 60) * HOUR_PX,
+                          top: ((start - startHour * 60) / 60) * HOUR_PX,
                           height: height - 1,
                           left: `calc(${(lane / lanes) * 100}% + 2px)`,
                           width: `calc(${100 / lanes}% - 4px)`,

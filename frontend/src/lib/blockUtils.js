@@ -55,7 +55,7 @@ export function toInputTime(v) {
 
 // minutes -> "10:30 AM"
 export function formatTime(min) {
-  const h = Math.floor(min / 60)
+  const h = Math.floor(min / 60) % 24
   const m = min % 60
   const h12 = h % 12 === 0 ? 12 : h % 12
   return `${h12}:${pad(m)} ${h < 12 ? 'AM' : 'PM'}`
@@ -80,11 +80,28 @@ export function currentWeek() {
   return { todayIndex, dates }
 }
 
+// Default visible grid is 7 AM - 9 PM; expands automatically when blocks exist earlier or later.
+export function gridBounds(blocks) {
+  let startHour = START_HOUR
+  let endHour = END_HOUR
+  for (const b of blocks) {
+    const s = toMinutes(b.startTime)
+    const e = toMinutes(b.endTime)
+    if (Number.isNaN(s) || Number.isNaN(e) || e <= s) continue
+    startHour = Math.min(startHour, Math.floor(s / 60))
+    endHour = Math.max(endHour, Math.ceil(e / 60))
+  }
+  return {
+    startHour: Math.max(0, startHour),
+    endHour: Math.min(24, endHour),
+  }
+}
+
 // Places one day's blocks on the grid. Blocks that overlap in time are put side by side in "lanes".
-// Returns [{ block, start, end, lane, lanes }] with start/end clamped to the visible 7 AM - 9 PM range.
-export function layoutDay(blocks) {
-  const lo = START_HOUR * 60
-  const hi = END_HOUR * 60
+// Returns [{ block, start, end, lane, lanes }] clamped to the visible [startHour, endHour] range.
+export function layoutDay(blocks, startHour = START_HOUR, endHour = END_HOUR) {
+  const lo = startHour * 60
+  const hi = endHour * 60
   const items = blocks
     .map((block) => ({
       block,
