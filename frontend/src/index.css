@@ -336,6 +336,46 @@ button:disabled {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.btn-bell {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-2);
+  flex: none;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.btn-bell:hover {
+  background: var(--bg);
+  color: var(--indigo);
+}
+.bell-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid var(--surface);
+}
+.bell-dot.is-on {
+  background: #16a34a;
+}
+.bell-dot.is-warn {
+  background: #d97706;
+}
+.bell-dot.is-danger {
+  background: var(--danger);
+}
+.bell-dot.is-off {
+  background: var(--placeholder);
+}
 
 /* ---------- schedule switcher ---------- */
 .switcher {
@@ -544,7 +584,7 @@ button:disabled {
     height: 36px;
   }
 
-  /* Row 1: logo + "+ New Schedule" + "Log out".  Row 2: schedule dropdown, full width. */
+  /* Row 1: logo + "+ New Schedule" + bell button.  Row 2: schedule dropdown, full width. */
   .topbar {
     padding: max(12px, env(safe-area-inset-top)) 16px 12px;
     gap: 10px;
@@ -553,8 +593,14 @@ button:disabled {
     display: contents; /* lets its children join the topbar's rows */
   }
   .topbar-divider,
-  .user-chip {
+  .user-chip,
+  .btn-import-desktop,
+  .btn-logout {
     display: none;
+  }
+  .btn-bell {
+    width: 40px;
+    height: 40px;
   }
   .brand {
     order: 1;

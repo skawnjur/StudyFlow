@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import '../grid.css'
 import { useBlocks } from '../hooks/useBlocks'
 import {
@@ -16,7 +16,6 @@ import {
 import BlockDialog from './BlockDialog'
 
 const HOURS = Array.from({ length: END_HOUR - START_HOUR }, (_, i) => START_HOUR + i)
-const WEEK = currentWeek() // computed once; today's column is highlighted
 
 // CHANGED: phones start in Day view, desktop starts in Week view (the toggle can switch either way)
 const startView = () => (window.matchMedia('(max-width: 720px)').matches ? 'day' : 'week')
@@ -33,8 +32,26 @@ function roomText(block) {
 export default function WeeklyGrid({ scheduleId }) {
   const { blocks, loading, error, retry, addBlock, editBlock, removeBlock } = useBlocks(scheduleId)
   const [dialog, setDialog] = useState(null) // { block } to edit, or { defaults } to add
-  const [selectedDay, setSelectedDay] = useState(WEEK.todayIndex)
+  const [week, setWeek] = useState(currentWeek)
+  const [selectedDay, setSelectedDay] = useState(() => currentWeek().todayIndex)
   const [view, setView] = useState(startView) // CHANGED: 'day' = one day, 'week' = all 7 days
+
+  // Refresh "Today" dynamically when returning to the tab (e.g. after crossing midnight).
+  useEffect(() => {
+    function handleVisibilityChange() {
+      if (document.visibilityState !== 'visible') return
+      const next = currentWeek()
+      setWeek((prev) => {
+        if (prev.todayIndex === next.todayIndex && prev.dates[0] === next.dates[0]) {
+          return prev
+        }
+        setSelectedDay((sel) => (sel === prev.todayIndex ? next.todayIndex : sel))
+        return next
+      })
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
+  }, [])
 
   const byDay = useMemo(() => {
     const map = Object.fromEntries(DAYS.map((d) => [d.key, []]))
@@ -114,7 +131,7 @@ export default function WeeklyGrid({ scheduleId }) {
               onClick={() => setSelectedDay(i)}
             >
               {d.short}
-              <b>{WEEK.dates[i]}</b>
+              <b>{week.dates[i]}</b>
             </button>
           ))}
         </div>
@@ -126,9 +143,9 @@ export default function WeeklyGrid({ scheduleId }) {
             <div className="week-head">
               <div className="head-cell" />
               {DAYS.map((d, i) => (
-                <div key={d.key} className={`head-cell${i === WEEK.todayIndex ? ' is-today' : ''}`}>
+                <div key={d.key} className={`head-cell${i === week.todayIndex ? ' is-today' : ''}`}>
                   {d.short}
-                  <span className="date">{WEEK.dates[i]}</span>
+                  <span className="date">{week.dates[i]}</span>
                 </div>
               ))}
             </div>
@@ -145,7 +162,7 @@ export default function WeeklyGrid({ scheduleId }) {
               {DAYS.map((d, i) => (
                 <div
                   key={d.key}
-                  className={`day-col${i === selectedDay ? ' is-selected' : ''}${i === WEEK.todayIndex ? ' is-today' : ''}`}
+                  className={`day-col${i === selectedDay ? ' is-selected' : ''}${i === week.todayIndex ? ' is-today' : ''}`}
                   onClick={(e) => handleColumnClick(e, d.key)}
                 >
                   {layoutDay(byDay[d.key]).map(({ block, start, end, lane, lanes }) => {
