@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import '../extras.css'
+import { useNotifications } from '../context/NotificationContext'
 
 const OFFSETS = [5, 10, 15, 30, 60, 120, 1440]
 
@@ -11,6 +12,7 @@ function offsetLabel(m) {
 
 export default function BlockExtras({ extras }) {
   const { notes, reminders, loading, error } = extras
+  const { alertsActive, permission, openDialog } = useNotifications()
   const [draft, setDraft] = useState('')
 
   function commit() {
@@ -73,6 +75,20 @@ export default function BlockExtras({ extras }) {
           </div>
         ))}
         <button type="button" className="ex-link" onClick={extras.addReminder}>+ Add reminder</button>
+        {reminders.length > 0 && !alertsActive && (
+          <div className="ex-alert-prompt">
+            <span>
+              {permission === 'denied'
+                ? 'Browser alerts are blocked — unblock them to receive reminders.'
+                : permission === 'ios-install-required'
+                  ? 'Add StudyFlow to your Home Screen to get iOS reminder alerts.'
+                  : 'Alerts are currently off on this device.'}
+            </span>
+            <button type="button" className="link-button" onClick={openDialog}>
+              Enable alerts
+            </button>
+          </div>
+        )}
       </div>
     </>
   )

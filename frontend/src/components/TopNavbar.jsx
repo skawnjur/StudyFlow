@@ -1,18 +1,41 @@
 import { useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { useSchedules } from '../context/ScheduleContext'
+import { useNotifications } from '../context/NotificationContext'
 import Logo from './Logo'
 import ScheduleSwitcher from './ScheduleSwitcher'
 import NewScheduleDialog from './NewScheduleDialog'
 
 // Top bar: logo, schedule switcher, "+ New Schedule", then any extra buttons passed as children
-// (the Import Schedule button goes there), then the user name and Log out.
+// (the Import Schedule button goes there), notification bell, user name, and Log out.
 export default function TopNavbar({ children }) {
   const { user, logout } = useAuth()
   const { error, clearError, reload } = useSchedules()
+  const { permission, pushSubscribed, vapidConfigured, openDialog } = useNotifications()
   const [showNew, setShowNew] = useState(false)
 
   const displayName = user.fullName || user.email
+  const bellTone =
+    permission === 'granted' && pushSubscribed
+      ? 'is-on'
+      : permission === 'denied'
+        ? 'is-danger'
+        : permission === 'ios-install-required' || permission === 'granted'
+          ? 'is-warn'
+          : 'is-off'
+
+  const bellTitle =
+    permission === 'granted' && pushSubscribed
+      ? 'Reminder alerts: Enabled'
+      : permission === 'denied'
+        ? 'Reminder alerts: Blocked'
+        : permission === 'ios-install-required'
+          ? 'Reminder alerts: Install app required'
+          : permission === 'granted' && vapidConfigured === false
+            ? 'Reminder alerts: In-Tab Only'
+            : permission === 'granted'
+              ? 'Reminder alerts: Not subscribed'
+              : 'Reminder alerts'
 
   return (
     <>
@@ -29,6 +52,19 @@ export default function TopNavbar({ children }) {
 
         <div className="topbar-right">
           {children}
+          <button
+            type="button"
+            className="btn-bell"
+            aria-label={bellTitle}
+            title={bellTitle}
+            onClick={openDialog}
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+            </svg>
+            <span className={`bell-dot ${bellTone}`} aria-hidden="true" />
+          </button>
           <span className="user-chip" title={user.email}>
             <span className="avatar" aria-hidden="true">
               {displayName.charAt(0).toUpperCase()}

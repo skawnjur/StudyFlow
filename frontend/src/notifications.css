@@ -1,0 +1,280 @@
+/* Notification dialog, status badges, toggle switch, and foreground toast styles. */
+
+.notif-backdrop {
+  z-index: 55;
+}
+
+.notif-status-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+.notif-status-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.notif-status-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.notif-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.notif-badge::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.notif-badge-ok {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.notif-badge-warn {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.notif-badge-danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.notif-badge-muted {
+  background: #e2e8f0;
+  color: #475569;
+}
+
+.notif-desc {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.notif-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.notif-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.notif-row-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.notif-row-sub {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Switch toggle */
+.notif-switch {
+  position: relative;
+  flex: none;
+  width: 46px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: #cbd5e1;
+  transition: background 0.15s ease;
+}
+
+.notif-switch[aria-checked='true'] {
+  background: var(--indigo);
+}
+
+.notif-switch-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
+  transition: transform 0.15s ease;
+}
+
+.notif-switch[aria-checked='true'] .notif-switch-thumb {
+  transform: translateX(20px);
+}
+
+.notif-info-box {
+  padding: 12px 14px;
+  border: 1px solid #c7d2fe;
+  border-radius: 10px;
+  background: var(--indigo-soft);
+  color: #312e81;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.notif-info-box strong {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.notif-info-box ol {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.notif-info-box li + li {
+  margin-top: 2px;
+}
+
+.notif-info-box.notif-info-warn {
+  border-color: #fde68a;
+  background: #fffbeb;
+  color: #92400e;
+}
+
+.notif-test-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.notif-feedback {
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.notif-feedback-ok {
+  border: 1px solid #bbf7d0;
+  background: #f0fdf4;
+  color: #166534;
+}
+
+.notif-feedback-err {
+  border: 1px solid var(--danger-border);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* ---------- Floating foreground notification toast ---------- */
+.toast-stack {
+  position: fixed;
+  top: 74px;
+  right: 20px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(360px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.toast-card {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid #c7d2fe;
+  border-left: 4px solid var(--indigo);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+}
+
+.toast-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--indigo-soft);
+  color: var(--indigo);
+}
+
+.toast-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.toast-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toast-text {
+  font-size: 12px;
+  color: var(--text-2);
+  line-height: 1.4;
+}
+
+.toast-dismiss {
+  flex: none;
+  border: 0;
+  background: transparent;
+  padding: 4px 6px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.toast-dismiss:hover {
+  background: var(--bg);
+  color: var(--text);
+}
+
+@media (max-width: 720px) {
+  .notif-test-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .toast-stack {
+    top: auto;
+    right: 12px;
+    left: 12px;
+    bottom: calc(74px + env(safe-area-inset-bottom));
+    width: auto;
+  }
+}

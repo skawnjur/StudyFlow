@@ -1,0 +1,676 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { ApiError } from '../api/client'
+import * as blocksApi from '../api/blocks'
+import * as pushApi from '../api/push'
+import { formatTime, toMinutes } from '../lib/blockUtils'
+import {
+  detectNotificationCapabilities,
+  enableNotificationsForUser,
+  getPermissionState,
+  showLocalNotification,
+  syncExistingSubscriptionForUser,
+  unsubscribeDeviceForUser,
+} from '../lib/notifications'
+import {
+  isSoundEnabled,
+  playReminderChime,
+  setSoundEnabled as persistSoundEnabled,
+  unlockAudio,
+} from '../lib/soundAlert'
+import { useAuth } from './AuthContext'
+import { useSchedules } from './ScheduleContext'
+
+const NotificationContext = createContext(null)
+
+const DEDUPE_STORAGE_KEY = 'studyflow.firedReminders'
+const POLL_INTERVAL_MS = 30_000
+const GRACE_WINDOW_MS = 5 * 60_000
+const PUSH_FALLBACK_DELAY_MS = 65_000
+const TOAST_AUTO_DISMISS_MS = 12_000
+
+const DAY_TO_JS_INDEX = {
+  SUN: 0,
+  SUNDAY: 0,
+  MON: 1,
+  MONDAY: 1,
+  TUE: 2,
+  TUES: 2,
+  TUESDAY: 2,
+  WED: 3,
+  WEDS: 3,
+  WEDNESDAY: 3,
+  THU: 4,
+  THUR: 4,
+  THURS: 4,
+  THURSDAY: 4,
+  FRI: 5,
+  FRIDAY: 5,
+  SAT: 6,
+  SATURDAY: 6,
+}
+
+function pad2(n) {
+  return String(n).padStart(2, '0')
+}
+
+function formatLocalDate(date) {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`
+}
+
+function normalizeDateString(value) {
+  if (!value) return null
+  if (typeof value === 'string') {
+    const match = value.match(/^(\d{4}-\d{2}-\d{2})/)
+    return match ? match[1] : null
+  }
+  if (Array.isArray(value) && value.length >= 3) {
+    return `${value[0]}-${pad2(value[1])}-${pad2(value[2])}`
+  }
+  return null
+}
+
+function parseDayIndex(rawDay) {
+  if (typeof rawDay !== 'string') return null
+  const key = rawDay.trim().toUpperCase()
+  return key in DAY_TO_JS_INDEX ? DAY_TO_JS_INDEX[key] : null
+}
+
+function formatOffsetLead(offsetMinutes) {
+  if (offsetMinutes === 0) return 'Starting now'
+  if (offsetMinutes >= 1440 && offsetMinutes % 1440 === 0) {
+    const days = offsetMinutes / 1440
+    return `Starts in ${days} ${days === 1 ? 'day' : 'days'}`
+  }
+  if (offsetMinutes >= 60 && offsetMinutes % 60 === 0) {
+    const hours = offsetMinutes / 60
+    return `Starts in ${hours} ${hours === 1 ? 'hour' : 'hours'}`
+  }
+  return `Starts in ${offsetMinutes} ${offsetMinutes === 1 ? 'minute' : 'minutes'}`
+}
+
+function buildReminderCopy(block, offsetMinutes, startMinutes) {
+  const courseCode = (block.courseCode || '').trim()
+  const blockTitle = (block.title || '').trim()
+
+  let title
+  if (
+    courseCode &&
+    blockTitle &&
+    !blockTitle.toUpperCase().startsWith(courseCode.toUpperCase())
+  ) {
+    title = `${courseCode} — ${blockTitle}`
+  } else if (blockTitle) {
+    title = blockTitle
+  } else if (courseCode) {
+    title = courseCode
+  } else {
+    title = 'Upcoming StudyFlow Block'
+  }
+
+  const lead = formatOffsetLead(offsetMinutes)
+  const timeStr = formatTime(startMinutes)
+  const room = (block.roomLocation || '').trim()
+  const body =
+    !room || room.toUpperCase() === 'TBA'
+      ? `${lead} at ${timeStr}`
+      : `${lead} at ${timeStr} • ${room}`
+
+  return { title, body }
+}
+
+function extractDedupeKeyFromPayload(payload) {
+  const tag = typeof payload?.tag === 'string' ? payload.tag.trim() : ''
+  const tagMatch = tag.match(/^studyflow-reminder-(\d+)-(\d{4}-\d{2}-\d{2})$/)
+  if (tagMatch) {
+    return `reminder:${tagMatch[1]}:${tagMatch[2]}`
+  }
+
+  if (payload?.reminderId != null) {
+    let dateStr = null
+    if (typeof payload.startsAt === 'string') {
+      const parsed = new Date(payload.startsAt)
+      if (!Number.isNaN(parsed.getTime())) {
+        dateStr = formatLocalDate(parsed)
+      } else {
+        dateStr = normalizeDateString(payload.startsAt)
+      }
+    }
+    if (!dateStr) {
+      dateStr = formatLocalDate(new Date())
+    }
+    return `reminder:${payload.reminderId}:${dateStr}`
+  }
+
+  // Test or ad-hoc push: dedupe by tag + startsAt (or 5s bucket) so one push never plays twice.
+  const bucket = payload?.startsAt || String(Math.floor(Date.now() / 5000))
+  return `push:${tag || 'generic'}:${bucket}`
+}
+
+function readStoredDedupeKeys() {
+  try {
+    const raw = sessionStorage.getItem(DEDUPE_STORAGE_KEY)
+    if (!raw) return new Map()
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return new Map()
+    const cutoff = Date.now() - 48 * 60 * 60 * 1000
+    const map = new Map()
+    for (const [k, ts] of Object.entries(parsed)) {
+      if (typeof ts === 'number' && ts > cutoff) {
+        map.set(k, ts)
+      }
+    }
+    return map
+  } catch {
+    return new Map()
+  }
+}
+
+function persistDedupeKeys(map) {
+  try {
+    const obj = Object.fromEntries(map.entries())
+    sessionStorage.setItem(DEDUPE_STORAGE_KEY, JSON.stringify(obj))
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function NotificationProvider({ children }) {
+  const { user, registerBeforeLogout } = useAuth()
+  const { activeSchedule } = useSchedules()
+  const userId = user?.userID ?? null
+  const scheduleId = activeSchedule?.scheduleID ?? null
+
+  const [capabilities, setCapabilities] = useState(detectNotificationCapabilities)
+  const [permission, setPermission] = useState(() => getPermissionState(detectNotificationCapabilities()))
+  const [pushSubscribed, setPushSubscribed] = useState(false)
+  const [vapidConfigured, setVapidConfigured] = useState(null)
+  const [soundEnabled, setSoundEnabledState] = useState(isSoundEnabled)
+  const [busy, setBusy] = useState(false)
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [toasts, setToasts] = useState([])
+
+  const seenAlertsRef = useRef(readStoredDedupeKeys())
+  const toastTimersRef = useRef(new Map())
+  const pushSubscribedRef = useRef(pushSubscribed)
+  const userIdRef = useRef(userId)
+
+  useEffect(() => {
+    pushSubscribedRef.current = pushSubscribed
+  }, [pushSubscribed])
+
+  useEffect(() => {
+    userIdRef.current = userId
+  }, [userId])
+
+  const markSeen = useCallback((dedupeKey) => {
+    const map = seenAlertsRef.current
+    if (map.has(dedupeKey)) return false
+    map.set(dedupeKey, Date.now())
+    if (map.size > 200) {
+      const oldestKey = map.keys().next().value
+      if (oldestKey !== undefined) map.delete(oldestKey)
+    }
+    persistDedupeKeys(map)
+    return true
+  }, [])
+
+  const dismissToast = useCallback((id) => {
+    const timer = toastTimersRef.current.get(id)
+    if (timer) {
+      clearTimeout(timer)
+      toastTimersRef.current.delete(id)
+    }
+    setToasts((prev) => prev.filter((t) => t.id !== id))
+  }, [])
+
+  const pushToast = useCallback(
+    ({ title, body, startsAt = null, blockId = null, reminderId = null }) => {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+      setToasts((prev) => [
+        ...prev.slice(-2),
+        {
+          id,
+          title: title || 'StudyFlow Reminder',
+          body: body || 'You have an upcoming scheduled block.',
+          startsAt,
+          blockId,
+          reminderId,
+        },
+      ])
+      const timer = setTimeout(() => {
+        toastTimersRef.current.delete(id)
+        setToasts((prev) => prev.filter((t) => t.id !== id))
+      }, TOAST_AUTO_DISMISS_MS)
+      toastTimersRef.current.set(id, timer)
+    },
+    [],
+  )
+
+  useEffect(() => {
+    const timers = toastTimersRef.current
+    return () => {
+      for (const timer of timers.values()) clearTimeout(timer)
+      timers.clear()
+    }
+  }, [])
+
+  // Silently sync existing subscription & VAPID status on login (never triggers permission prompt).
+  useEffect(() => {
+    if (!userId) return undefined
+    let cancelled = false
+
+    const caps = detectNotificationCapabilities()
+    const perm = getPermissionState(caps)
+
+    if (perm === 'granted') {
+      syncExistingSubscriptionForUser(userId).then((res) => {
+        if (cancelled) return
+        setCapabilities(caps)
+        setPermission(res.permission)
+        setPushSubscribed(Boolean(res.subscribed))
+        setVapidConfigured(res.vapidConfigured)
+      })
+    } else if (caps.supported) {
+      pushApi
+        .getVapidPublicKey()
+        .then((vapid) => {
+          if (cancelled) return
+          setCapabilities(caps)
+          setPermission(perm)
+          setPushSubscribed(false)
+          setVapidConfigured(vapid.configured)
+        })
+        .catch(() => {
+          // Keep null when backend is unreachable
+        })
+    }
+
+    return () => {
+      cancelled = true
+    }
+  }, [userId])
+
+  // Register pre-logout cleanup so shared devices unsubscribe the current user's endpoint on logout.
+  useEffect(() => {
+    if (!userId || !registerBeforeLogout) return undefined
+    return registerBeforeLogout(async () => {
+      await unsubscribeDeviceForUser(userId)
+      setPushSubscribed(false)
+    })
+  }, [userId, registerBeforeLogout])
+
+  // Listen for Service Worker REMINDER_PUSH messages when the tab is in the foreground.
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return undefined
+
+    function handleSwMessage(event) {
+      if (event.data?.type !== 'REMINDER_PUSH') return
+      const payload = event.data.payload || {}
+      const dedupeKey = extractDedupeKeyFromPayload(payload)
+      if (!markSeen(dedupeKey)) return
+
+      pushToast({
+        title: payload.title,
+        body: payload.body,
+        startsAt: payload.startsAt ?? null,
+        blockId: payload.blockId ?? null,
+        reminderId: payload.reminderId ?? null,
+      })
+      playReminderChime()
+    }
+
+    navigator.serviceWorker.addEventListener('message', handleSwMessage)
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', handleSwMessage)
+    }
+  }, [markSeen, pushToast])
+
+  // Lightweight foreground fallback monitor:
+  // Polls active schedule blocks + reminders every 30s ONLY while document is visible and alerts are granted.
+  // Pauses when hidden and refreshes immediately on visibilitychange.
+  useEffect(() => {
+    if (!userId || !scheduleId || permission !== 'granted') return undefined
+
+    let cancelled = false
+    let intervalId = null
+    let inFlight = false
+
+    async function checkDueReminders() {
+      if (cancelled || inFlight || document.visibilityState !== 'visible') return
+      inFlight = true
+
+      try {
+        const [blocks, reminders] = await Promise.all([
+          blocksApi.listBlocks(scheduleId),
+          pushApi.listScheduleReminders(scheduleId),
+        ])
+        if (cancelled || !Array.isArray(blocks) || !Array.isArray(reminders)) return
+
+        const blockById = new Map(blocks.map((b) => [b.blockID, b]))
+        const now = new Date()
+        const nowMs = now.getTime()
+        const delayMs = pushSubscribedRef.current ? PUSH_FALLBACK_DELAY_MS : 0
+
+        for (const reminder of reminders) {
+          if (!reminder || reminder.reminderID == null || reminder.offsetMinutes < 0) continue
+          const block = blockById.get(reminder.blockID)
+          if (!block) continue
+
+          const targetDay = parseDayIndex(block.dayOfWeek)
+          const startMin = toMinutes(block.startTime)
+          if (targetDay === null || Number.isNaN(startMin)) continue
+
+          const lastTriggeredDate = normalizeDateString(reminder.lastTriggeredForDate)
+
+          // Match backend recurrence lookahead (today, +1 day, +2 days) for offsets up to 1440m+.
+          for (let dayOffset = 0; dayOffset <= 2; dayOffset += 1) {
+            const occDate = new Date(
+              now.getFullYear(),
+              now.getMonth(),
+              now.getDate() + dayOffset,
+            )
+            if (occDate.getDay() !== targetDay) continue
+
+            const occDateStr = formatLocalDate(occDate)
+            const startsAt = new Date(
+              occDate.getFullYear(),
+              occDate.getMonth(),
+              occDate.getDate(),
+              Math.floor(startMin / 60),
+              startMin % 60,
+              0,
+              0,
+            )
+            const triggerMs = startsAt.getTime() - reminder.offsetMinutes * 60_000
+            const windowStart = triggerMs + delayMs
+            const windowEnd = triggerMs + GRACE_WINDOW_MS
+
+            if (nowMs < windowStart || nowMs >= windowEnd) continue
+
+            const dedupeKey = `reminder:${reminder.reminderID}:${occDateStr}`
+            // If backend already dispatched this (reminderID, occurrenceDate), record & skip.
+            if (lastTriggeredDate === occDateStr) {
+              markSeen(dedupeKey)
+              break
+            }
+
+            if (!markSeen(dedupeKey)) break
+
+            const { title, body } = buildReminderCopy(block, reminder.offsetMinutes, startMin)
+            const tag = `studyflow-reminder-${reminder.reminderID}-${occDateStr}`
+
+            pushToast({
+              title,
+              body,
+              startsAt: startsAt.toISOString(),
+              blockId: block.blockID,
+              reminderId: reminder.reminderID,
+            })
+            playReminderChime()
+
+            // Show OS notification via SW registration when Web Push did not already deliver it.
+            showLocalNotification({
+              title,
+              body,
+              tag,
+              url: '/',
+              blockId: block.blockID,
+              reminderId: reminder.reminderID,
+              startsAt: startsAt.toISOString(),
+            })
+            break
+          }
+        }
+      } catch {
+        // Silent fallback failure; next visible tick or visibilitychange will retry.
+      } finally {
+        inFlight = false
+      }
+    }
+
+    function startPolling() {
+      if (intervalId !== null) return
+      checkDueReminders()
+      intervalId = window.setInterval(checkDueReminders, POLL_INTERVAL_MS)
+    }
+
+    function stopPolling() {
+      if (intervalId !== null) {
+        clearInterval(intervalId)
+        intervalId = null
+      }
+    }
+
+    function handleVisibilityChange() {
+      const caps = detectNotificationCapabilities()
+      setCapabilities(caps)
+      setPermission(getPermissionState(caps))
+
+      if (document.visibilityState === 'visible') {
+        startPolling()
+      } else {
+        stopPolling()
+      }
+    }
+
+    if (document.visibilityState === 'visible') {
+      startPolling()
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => {
+      cancelled = true
+      stopPolling()
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
+  }, [userId, scheduleId, permission, markSeen, pushToast])
+
+  const enableAlerts = useCallback(async () => {
+    if (!userIdRef.current) return { ok: false, message: 'Sign in first to enable alerts.' }
+    await unlockAudio()
+    setBusy(true)
+    try {
+      const result = await enableNotificationsForUser(userIdRef.current)
+      const caps = detectNotificationCapabilities()
+      setCapabilities(caps)
+      setPermission(result.permission)
+      setPushSubscribed(Boolean(result.subscribed))
+      if (result.vapidConfigured !== null) {
+        setVapidConfigured(result.vapidConfigured)
+      }
+      return {
+        ok: result.permission === 'granted',
+        subscribed: Boolean(result.subscribed),
+        message: result.message,
+      }
+    } catch (err) {
+      return {
+        ok: false,
+        subscribed: false,
+        message: err?.message || 'Could not enable push notifications.',
+      }
+    } finally {
+      setBusy(false)
+    }
+  }, [])
+
+  const disableAlerts = useCallback(async () => {
+    if (!userIdRef.current) return { ok: false, message: 'Not signed in.' }
+    setBusy(true)
+    try {
+      await unsubscribeDeviceForUser(userIdRef.current)
+      setPushSubscribed(false)
+      return { ok: true, message: 'Push alerts disabled for this device.' }
+    } catch (err) {
+      return {
+        ok: false,
+        message: err?.message || 'Could not disable push alerts.',
+      }
+    } finally {
+      setBusy(false)
+    }
+  }, [])
+
+  const toggleSound = useCallback(async (nextValue) => {
+    const enabled = typeof nextValue === 'boolean' ? nextValue : !isSoundEnabled()
+    persistSoundEnabled(enabled)
+    setSoundEnabledState(enabled)
+    if (enabled) {
+      await unlockAudio()
+    }
+  }, [])
+
+  const testSound = useCallback(async () => {
+    await unlockAudio()
+    const played = await playReminderChime({ force: true })
+    if (played) {
+      return { ok: true, message: 'Played local reminder chime.' }
+    }
+    return {
+      ok: false,
+      message: 'Browser blocked audio playback. Try tapping again with device sound unmuted.',
+    }
+  }, [])
+
+  const testPush = useCallback(async () => {
+    if (!userIdRef.current) {
+      return { ok: false, message: 'Sign in first to test push notifications.' }
+    }
+    const caps = detectNotificationCapabilities()
+    const currentPerm = getPermissionState(caps)
+    setCapabilities(caps)
+    setPermission(currentPerm)
+
+    if (currentPerm === 'ios-install-required') {
+      return {
+        ok: false,
+        message: 'Install StudyFlow to your Home Screen on iOS before testing Web Push.',
+      }
+    }
+    if (currentPerm === 'unsupported') {
+      return {
+        ok: false,
+        message: caps.isSecureContext
+          ? 'Web Push is not supported in this browser.'
+          : 'Web Push requires HTTPS (or localhost).',
+      }
+    }
+    if (currentPerm === 'denied') {
+      return {
+        ok: false,
+        message: 'Notifications are blocked in browser settings. Unblock them first.',
+      }
+    }
+    if (currentPerm !== 'granted' || !pushSubscribedRef.current) {
+      if (vapidConfigured === false) {
+        return {
+          ok: false,
+          message: 'Server Web Push (VAPID) is not configured. Configure VAPID keys on the backend to test push.',
+        }
+      }
+      return {
+        ok: false,
+        message: 'Enable Alerts first so this device has an active push subscription.',
+      }
+    }
+
+    await unlockAudio()
+    setBusy(true)
+    try {
+      const summary = await pushApi.sendTestPush(userIdRef.current)
+      if (!summary?.pushEnabled) {
+        setVapidConfigured(false)
+        return {
+          ok: false,
+          message: 'Server Web Push (VAPID) is not configured.',
+        }
+      }
+      if (summary.delivered > 0) {
+        return {
+          ok: true,
+          message: `Test push sent (${summary.delivered} device${summary.delivered === 1 ? '' : 's'} reached).`,
+        }
+      }
+      if (summary.attempted === 0) {
+        setPushSubscribed(false)
+        return {
+          ok: false,
+          message: 'No active push subscription found on the server. Tap Enable Alerts to subscribe.',
+        }
+      }
+      return {
+        ok: false,
+        message: 'Push delivery failed. Try disabling and re-enabling alerts on this device.',
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 503) {
+        setVapidConfigured(false)
+        return {
+          ok: false,
+          message: err.message || 'Server Web Push (VAPID) is not configured.',
+        }
+      }
+      return {
+        ok: false,
+        message: err?.message || 'Failed to send test push notification.',
+      }
+    } finally {
+      setBusy(false)
+    }
+  }, [vapidConfigured])
+
+  const openDialog = useCallback(() => setDialogOpen(true), [])
+  const closeDialog = useCallback(() => setDialogOpen(false), [])
+
+  const alertsActive = permission === 'granted' && (pushSubscribed || vapidConfigured === false)
+
+  const value = useMemo(
+    () => ({
+      capabilities,
+      permission,
+      pushSubscribed,
+      vapidConfigured,
+      soundEnabled,
+      busy,
+      dialogOpen,
+      toasts,
+      alertsActive,
+      openDialog,
+      closeDialog,
+      enableAlerts,
+      disableAlerts,
+      toggleSound,
+      testSound,
+      testPush,
+      dismissToast,
+    }),
+    [
+      capabilities,
+      permission,
+      pushSubscribed,
+      vapidConfigured,
+      soundEnabled,
+      busy,
+      dialogOpen,
+      toasts,
+      alertsActive,
+      openDialog,
+      closeDialog,
+      enableAlerts,
+      disableAlerts,
+      toggleSound,
+      testSound,
+      testPush,
+      dismissToast,
+    ],
+  )
+
+  return <NotificationContext.Provider value={value}>{children}</NotificationContext.Provider>
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function useNotifications() {
+  const ctx = useContext(NotificationContext)
+  if (!ctx) throw new Error('useNotifications must be used inside <NotificationProvider>')
+  return ctx
+}

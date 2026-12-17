@@ -24,7 +24,7 @@ const MAX_TIME = minutesToInput(END_HOUR * 60) // "21:00"
 export default function BlockDialog({ block, defaults = { day: 'MON', start: '09:00', end: '10:00' }, onSave, onDelete, onClose }) {
   const editing = Boolean(block)
 
-  const [type, setType] = useState(typeInfo(block?.blockType).key)
+  const [type, setType] = useState(typeInfo(block?.blockType ?? defaults.type).key)
   const [code, setCode] = useState(block?.courseCode ?? '')
   const [title, setTitle] = useState(block?.title ?? '')
   const [day, setDay] = useState(block?.dayOfWeek ?? defaults.day)
@@ -32,7 +32,7 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
   const [end, setEnd] = useState(block ? toInputTime(block.endTime) : defaults.end)
   const [room, setRoom] = useState(block?.roomLocation ?? '')
   const [priority, setPriority] = useState(block?.priorityLevel ?? 'MED')
-  const [color, setColor] = useState(safeColor(block?.colorHex, block?.blockType))
+  const [color, setColor] = useState(safeColor(block?.colorHex, block?.blockType ?? defaults.type))
   const [colorPicked, setColorPicked] = useState(Boolean(block?.colorHex)) // stop auto-changing color once the user chose one
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [error, setError] = useState('')
@@ -49,8 +49,11 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [onClose])
 
+  const isClass = type === 'CLASS'
+
   function pickType(key) {
     setType(key)
+    setError('')
     if (!colorPicked) setColor(typeInfo(key).color) // each category keeps its own default color
   }
 
@@ -59,7 +62,9 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
     if (!title.trim() && !code.trim()) return setError('Please enter a title or course code.')
     if (!start || !end) return setError('Please set a start and end time.')
     if (end <= start) return setError('End time must be after the start time.')
-    if (start < MIN_TIME || end > MAX_TIME) return setError('Times must be between 7:00 AM and 9:00 PM.')
+    if (isClass && (start < MIN_TIME || end > MAX_TIME)) {
+      return setError('Class times must be between 7:00 AM and 9:00 PM.')
+    }
 
     setBusy(true)
     setError('')
@@ -153,7 +158,13 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
             ref={type === 'CLASS' ? undefined : firstRef}
             type="text"
             maxLength={100}
-            placeholder={type === 'CLASS' ? 'e.g. Database Systems' : 'e.g. Review for finals'}
+            placeholder={
+              type === 'CLASS'
+                ? 'e.g. Database Systems'
+                : type === 'PERSONAL'
+                  ? 'e.g. Gym, Errands, or BB Time'
+                  : 'e.g. Review for finals'
+            }
             value={title}
             onChange={(e) => setTitle(e.target.value)}
           />
@@ -173,11 +184,25 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
         <div className="field-row">
           <label className="field">
             <span>Start</span>
-            <input type="time" step={900} min={MIN_TIME} max={MAX_TIME} value={start} onChange={(e) => setStart(e.target.value)} />
+            <input
+              type="time"
+              step={isClass ? 900 : 60}
+              min={isClass ? MIN_TIME : undefined}
+              max={isClass ? MAX_TIME : undefined}
+              value={start}
+              onChange={(e) => setStart(e.target.value)}
+            />
           </label>
           <label className="field">
             <span>End</span>
-            <input type="time" step={900} min={MIN_TIME} max={MAX_TIME} value={end} onChange={(e) => setEnd(e.target.value)} />
+            <input
+              type="time"
+              step={isClass ? 900 : 60}
+              min={isClass ? MIN_TIME : undefined}
+              max={isClass ? MAX_TIME : undefined}
+              value={end}
+              onChange={(e) => setEnd(e.target.value)}
+            />
           </label>
         </div>
 

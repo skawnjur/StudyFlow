@@ -1,22 +1,27 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import '../grid.css'
 import { useBlocks } from '../hooks/useBlocks'
 import {
   DAYS,
   END_HOUR,
   HOUR_PX,
+  MIN_BLOCK_PX,
   START_HOUR,
+  TYPES,
   currentWeek,
   formatTime,
+  gridBounds,
   hourLabel,
   layoutDay,
   minutesToInput,
   safeColor,
+  splitQuickBlocks,
+  toMinutes,
+  typeInfo,
 } from '../lib/blockUtils'
 import BlockDialog from './BlockDialog'
 
-const HOURS = Array.from({ length: END_HOUR - START_HOUR }, (_, i) => START_HOUR + i)
-const WEEK = currentWeek() // computed once; today's column is highlighted
+const FILTER_OPTIONS = [{ key: 'ALL', label: 'All' }, ...TYPES]
 
 // CHANGED: phones start in Day view, desktop starts in Week view (the toggle can switch either way)
 const startView = () => (window.matchMedia('(max-width: 720px)').matches ? 'day' : 'week')
@@ -33,30 +38,95 @@ function roomText(block) {
 export default function WeeklyGrid({ scheduleId }) {
   const { blocks, loading, error, retry, addBlock, editBlock, removeBlock } = useBlocks(scheduleId)
   const [dialog, setDialog] = useState(null) // { block } to edit, or { defaults } to add
-  const [selectedDay, setSelectedDay] = useState(WEEK.todayIndex)
-  const [view, setView] = useState(startView) // CHANGED: 'day' = one day, 'week' = all 7 days
+  const [week, setWeek] = useState(currentWeek)
+  const [selectedDay, setSelectedDay] = useState(() => currentWeek().todayIndex)
+  const [view, setView] = useState(startView) // 'day' | 'week' | 'list'
+  const [typeFilter, setTypeFilter] = useState('ALL') // 'ALL' | 'CLASS' | 'STUDY' | 'PERSONAL'
 
-  const byDay = useMemo(() => {
+  // Refresh "Today" dynamically when returning to the tab (e.g. after crossing midnight).
+  useEffect(() => {
+    function handleVisibilityChange() {
+      if (document.visibilityState !== 'visible') return
+      const next = currentWeek()
+      setWeek((prev) => {
+        if (prev.todayIndex === next.todayIndex && prev.dates[0] === next.dates[0]) {
+          return prev
+        }
+        setSelectedDay((sel) => (sel === prev.todayIndex ? next.todayIndex : sel))
+        return next
+      })
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
+  }, [])
+
+  const visibleBlocks = useMemo(
+    () => (typeFilter === 'ALL' ? blocks : blocks.filter((b) => b.blockType === typeFilter)),
+    [blocks, typeFilter],
+  )
+
+  const { quickBlocks, gridBlocks } = useMemo(() => splitQuickBlocks(visibleBlocks), [visibleBlocks])
+
+  const byDayAll = useMemo(() => {
     const map = Object.fromEntries(DAYS.map((d) => [d.key, []]))
-    blocks.forEach((b) => map[b.dayOfWeek]?.push(b))
+    visibleBlocks.forEach((b) => map[b.dayOfWeek]?.push(b))
+    Object.values(map).forEach((list) =>
+      list.sort((a, b) => toMinutes(a.startTime) - toMinutes(b.startTime) || toMinutes(a.endTime) - toMinutes(b.endTime)),
+    )
     return map
-  }, [blocks])
+  }, [visibleBlocks])
+
+  const quickByDay = useMemo(() => {
+    const map = Object.fromEntries(DAYS.map((d) => [d.key, []]))
+    quickBlocks.forEach((b) => map[b.dayOfWeek]?.push(b))
+    return map
+  }, [quickBlocks])
+
+  const gridByDay = useMemo(() => {
+    const map = Object.fromEntries(DAYS.map((d) => [d.key, []]))
+    gridBlocks.forEach((b) => map[b.dayOfWeek]?.push(b))
+    return map
+  }, [gridBlocks])
 
   const selected = DAYS[selectedDay]
-  // CHANGED: heading + count follow the view (Figma: "Tuesday / 2 blocks scheduled")
-  const shownCount = view === 'day' ? byDay[selected.key].length : blocks.length
+  const shownCount = view === 'day' ? byDayAll[selected.key].length : visibleBlocks.length
+  const filterLabel = typeFilter === 'ALL' ? '' : typeInfo(typeFilter).label.toLowerCase()
+  const countText =
+    typeFilter === 'ALL'
+      ? `${shownCount} ${shownCount === 1 ? 'block' : 'blocks'} scheduled`
+      : `${shownCount} ${filterLabel} ${shownCount === 1 ? 'block' : 'blocks'}`
+
+  const showQuickStrip = view === 'day' ? quickByDay[selected.key].length > 0 : quickBlocks.length > 0
+
+  const { startHour, endHour } = useMemo(() => gridBounds(gridBlocks), [gridBlocks])
+  const hours = useMemo(
+    () => Array.from({ length: endHour - startHour }, (_, i) => startHour + i),
+    [startHour, endHour],
+  )
 
   function openNew(dayKey, startMin) {
-    const start = Math.min(startMin, END_HOUR * 60 - 30)
-    const end = Math.min(start + 60, END_HOUR * 60)
-    setDialog({ defaults: { day: dayKey, start: minutesToInput(start), end: minutesToInput(end) } })
+    const outsideClassHours = startMin < START_HOUR * 60 || startMin >= END_HOUR * 60
+    const defaultType = typeFilter !== 'ALL' ? typeFilter : outsideClassHours ? 'STUDY' : 'CLASS'
+    const boundedToClassHours = defaultType === 'CLASS' && !outsideClassHours
+    const maxStart = boundedToClassHours ? END_HOUR * 60 - 30 : 23 * 60 + 30
+    const maxEnd = boundedToClassHours ? END_HOUR * 60 : 23 * 60 + 59
+    const start = Math.min(startMin, maxStart)
+    const end = Math.min(start + 60, maxEnd)
+    setDialog({
+      defaults: {
+        day: dayKey,
+        start: minutesToInput(start),
+        end: minutesToInput(end),
+        type: defaultType,
+      },
+    })
   }
 
   // Click on an empty part of a day column -> start time = the clicked spot, snapped down to 30 minutes
   function handleColumnClick(e, dayKey) {
     const y = e.clientY - e.currentTarget.getBoundingClientRect().top
     const half = Math.floor((y / HOUR_PX) * 2)
-    openNew(dayKey, START_HOUR * 60 + half * 30)
+    openNew(dayKey, startHour * 60 + half * 30)
   }
 
   const closeDialog = () => setDialog(null)
@@ -65,19 +135,32 @@ export default function WeeklyGrid({ scheduleId }) {
     <main className="workspace">
       <div className="grid-toolbar">
         <div className="grid-heading">
-          <h1>{view === 'day' ? selected.long : 'This Week'}</h1> {/* CHANGED */}
-          <p className="muted">
-            {shownCount} {shownCount === 1 ? 'block' : 'blocks'} scheduled {/* CHANGED */}
-          </p>
+          <h1>{view === 'day' ? selected.long : 'This Week'}</h1>
+          <p className="muted">{countText}</p>
         </div>
         <div className="grid-actions">
-          {/* CHANGED: Day / Week switch */}
+          <div className="filter-pills" role="group" aria-label="Filter by block type">
+            {FILTER_OPTIONS.map((opt) => (
+              <button
+                key={opt.key}
+                type="button"
+                className={typeFilter === opt.key ? 'active' : ''}
+                aria-pressed={typeFilter === opt.key}
+                onClick={() => setTypeFilter(opt.key)}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
           <div className="view-toggle" role="group" aria-label="Calendar view">
             <button type="button" className={view === 'day' ? 'active' : ''} aria-pressed={view === 'day'} onClick={() => setView('day')}>
               Day
             </button>
             <button type="button" className={view === 'week' ? 'active' : ''} aria-pressed={view === 'week'} onClick={() => setView('week')}>
               Week
+            </button>
+            <button type="button" className={view === 'list' ? 'active' : ''} aria-pressed={view === 'list'} onClick={() => setView('list')}>
+              List
             </button>
           </div>
           <button type="button" className="btn btn-primary" onClick={() => openNew(selected.key, 9 * 60)}>
@@ -101,7 +184,18 @@ export default function WeeklyGrid({ scheduleId }) {
         </p>
       )}
 
-      {/* CHANGED: the day strip only shows in Day view */}
+      {!loading && !error && blocks.length > 0 && visibleBlocks.length === 0 && (
+        <div className="grid-hint grid-hint-row">
+          <span>
+            No <strong>{filterLabel}</strong> blocks scheduled yet. Click <strong>+ Add Block</strong> to add one.
+          </span>
+          <button type="button" className="link-button" onClick={() => setTypeFilter('ALL')}>
+            Show All
+          </button>
+        </div>
+      )}
+
+      {/* the day strip only shows in Day view */}
       {view === 'day' && (
         <div className="day-tabs" role="tablist" aria-label="Day of the week">
           {DAYS.map((d, i) => (
@@ -114,82 +208,171 @@ export default function WeeklyGrid({ scheduleId }) {
               onClick={() => setSelectedDay(i)}
             >
               {d.short}
-              <b>{WEEK.dates[i]}</b>
+              <b>{week.dates[i]}</b>
             </button>
           ))}
         </div>
       )}
 
-      <div className={`week-card view-${view}`}> {/* CHANGED: view-day / view-week drives the layout in grid.css */}
-        <div className="week-scroll">
-          <div className="week-inner" style={{ '--hour-h': `${HOUR_PX}px`, '--hours': HOURS.length }}>
-            <div className="week-head">
-              <div className="head-cell" />
-              {DAYS.map((d, i) => (
-                <div key={d.key} className={`head-cell${i === WEEK.todayIndex ? ' is-today' : ''}`}>
-                  {d.short}
-                  <span className="date">{WEEK.dates[i]}</span>
-                </div>
-              ))}
-            </div>
-
-            <div className="week-body">
-              <div className="time-col">
-                {HOURS.map((h) => (
-                  <div key={h} className="time-label">
-                    {hourLabel(h)}
-                  </div>
-                ))}
-              </div>
-
-              {DAYS.map((d, i) => (
-                <div
-                  key={d.key}
-                  className={`day-col${i === selectedDay ? ' is-selected' : ''}${i === WEEK.todayIndex ? ' is-today' : ''}`}
-                  onClick={(e) => handleColumnClick(e, d.key)}
-                >
-                  {layoutDay(byDay[d.key]).map(({ block, start, end, lane, lanes }) => {
-                    const height = ((end - start) / 60) * HOUR_PX
+      {view === 'list' ? (
+        <div className="agenda-list">
+          {DAYS.filter((d) => byDayAll[d.key].length > 0).map((d) => {
+            const idx = DAYS.findIndex((x) => x.key === d.key)
+            const isToday = idx === week.todayIndex
+            return (
+              <section key={d.key} className="agenda-day">
+                <header className={`agenda-day-head${isToday ? ' is-today' : ''}`}>
+                  <h2>
+                    {d.long} <span>{week.dates[idx]}</span>
+                  </h2>
+                  {isToday && <span className="agenda-today-pill">Today</span>}
+                </header>
+                <div className="agenda-items">
+                  {byDayAll[d.key].map((block) => {
+                    const s = toMinutes(block.startTime)
+                    const e = toMinutes(block.endTime)
+                    const timeLabel = !Number.isNaN(s) && !Number.isNaN(e) ? `${formatTime(s)} - ${formatTime(e)}` : ''
                     const room = roomText(block)
-                    // CHANGED: short blocks drop lines so nothing gets cut off (<30px: name only, <58px: name + time)
-                    const size = height < 30 ? ' block-s' : height < 58 ? ' block-m' : ''
-                    const tip = [block.courseCode, block.title, block.roomLocation].filter(Boolean).join(' \u00b7 ') // CHANGED: hover shows the full details
+                    const tInfo = typeInfo(block.blockType)
                     return (
                       <button
                         key={block.blockID}
                         type="button"
-                        className={`block${size}`}
-                        title={tip}
-                        style={{
-                          '--c': safeColor(block.colorHex, block.blockType),
-                          top: ((start - START_HOUR * 60) / 60) * HOUR_PX,
-                          height: height - 1,
-                          left: `calc(${(lane / lanes) * 100}% + 2px)`,
-                          width: `calc(${100 / lanes}% - 4px)`,
-                        }}
-                        onClick={(e) => {
-                          e.stopPropagation() // don't also open "add block"
-                          setDialog({ block })
-                        }}
+                        className="agenda-card"
+                        style={{ '--c': safeColor(block.colorHex, block.blockType) }}
+                        onClick={() => setDialog({ block })}
                       >
-                        <span className="block-top">
-                          <span className="block-code">{block.courseCode || block.title}</span>
+                        <div className="agenda-time">{timeLabel}</div>
+                        <div className="agenda-main">
+                          <span className="agenda-title">
+                            {block.courseCode && block.title ? `${block.courseCode} — ${block.title}` : block.courseCode || block.title}
+                          </span>
+                          {room && <span className="agenda-room">{room}</span>}
+                        </div>
+                        <div className="agenda-badges">
+                          <span className="agenda-type">{tInfo.label}</span>
                           {block.priorityLevel && <span className={`pri pri-${block.priorityLevel}`}>{block.priorityLevel}</span>}
-                        </span>
-                        {/* CHANGED: Figma order = name, "Room X", time (plain hyphen) */}
-                        {room && <span className="block-sub block-room">{room}</span>}
-                        <span className="block-sub block-time">
-                          {formatTime(start)} - {formatTime(end)}
-                        </span>
+                        </div>
                       </button>
                     )
                   })}
                 </div>
-              ))}
+              </section>
+            )
+          })}
+        </div>
+      ) : (
+        <div className={`week-card view-${view}`}>
+          <div className="week-scroll">
+            <div className="week-inner" style={{ '--hour-h': `${HOUR_PX}px`, '--hours': hours.length }}>
+              <div className="week-head">
+                <div className="head-cell" />
+                {DAYS.map((d, i) => (
+                  <div key={d.key} className={`head-cell${i === week.todayIndex ? ' is-today' : ''}`}>
+                    {d.short}
+                    <span className="date">{week.dates[i]}</span>
+                  </div>
+                ))}
+              </div>
+
+              {showQuickStrip && (
+                <div className="quick-row">
+                  <div className="quick-label">Note</div>
+                  {DAYS.map((d, i) => (
+                    <div
+                      key={d.key}
+                      className={`quick-cell${i === selectedDay ? ' is-selected' : ''}${i === week.todayIndex ? ' is-today' : ''}`}
+                    >
+                      {quickByDay[d.key].map((block) => {
+                        const s = toMinutes(block.startTime)
+                        const e = toMinutes(block.endTime)
+                        const timeLabel =
+                          !Number.isNaN(s) && !Number.isNaN(e)
+                            ? e - s <= 15
+                              ? formatTime(s)
+                              : `${formatTime(s)} - ${formatTime(e)}`
+                            : ''
+                        const tip = [block.courseCode, block.title, block.roomLocation, timeLabel].filter(Boolean).join(' \u00b7 ')
+                        return (
+                          <button
+                            key={block.blockID}
+                            type="button"
+                            className="quick-chip"
+                            title={tip}
+                            style={{ '--c': safeColor(block.colorHex, block.blockType) }}
+                            onClick={() => setDialog({ block })}
+                          >
+                            <span className="block-top">
+                              <span className="block-code">{block.courseCode || block.title}</span>
+                              {block.priorityLevel && <span className={`pri pri-${block.priorityLevel}`}>{block.priorityLevel}</span>}
+                            </span>
+                            {timeLabel && <span className="block-sub">{timeLabel}</span>}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="week-body">
+                <div className="time-col">
+                  {hours.map((h) => (
+                    <div key={h} className="time-label">
+                      {hourLabel(h)}
+                    </div>
+                  ))}
+                </div>
+
+                {DAYS.map((d, i) => (
+                  <div
+                    key={d.key}
+                    className={`day-col${i === selectedDay ? ' is-selected' : ''}${i === week.todayIndex ? ' is-today' : ''}`}
+                    onClick={(e) => handleColumnClick(e, d.key)}
+                  >
+                    {layoutDay(gridByDay[d.key], startHour, endHour).map(({ block, start, end, lane, lanes }) => {
+                      const rawHeight = ((end - start) / 60) * HOUR_PX
+                      const height = Math.max(rawHeight, MIN_BLOCK_PX)
+                      const room = roomText(block)
+                      // short blocks drop lines so nothing gets cut off (<36px: name only, <58px: name + time)
+                      const size = height < 36 ? ' block-s' : height < 58 ? ' block-m' : ''
+                      const tip = [block.courseCode, block.title, block.roomLocation].filter(Boolean).join(' \u00b7 ')
+                      return (
+                        <button
+                          key={block.blockID}
+                          type="button"
+                          className={`block${size}`}
+                          title={tip}
+                          style={{
+                            '--c': safeColor(block.colorHex, block.blockType),
+                            top: ((start - startHour * 60) / 60) * HOUR_PX,
+                            height: height - 1,
+                            left: `calc(${(lane / lanes) * 100}% + 2px)`,
+                            width: `calc(${100 / lanes}% - 4px)`,
+                          }}
+                          onClick={(e) => {
+                            e.stopPropagation() // don't also open "add block"
+                            setDialog({ block })
+                          }}
+                        >
+                          <span className="block-top">
+                            <span className="block-code">{block.courseCode || block.title}</span>
+                            {block.priorityLevel && <span className={`pri pri-${block.priorityLevel}`}>{block.priorityLevel}</span>}
+                          </span>
+                          {room && <span className="block-sub block-room">{room}</span>}
+                          <span className="block-sub block-time">
+                            {formatTime(start)} - {formatTime(end)}
+                          </span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      )}
 
       {dialog && (
         <BlockDialog
