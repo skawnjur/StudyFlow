@@ -101,6 +101,11 @@ public class TimeBlockController {
 
     // --- REMINDERS (UC-04) ---
 
+    @GetMapping("/schedules/{scheduleId}/reminders")
+    public List<Reminder> getRemindersBySchedule(@PathVariable int scheduleId) {
+        return reminderService.getRemindersBySchedule(scheduleId);
+    }
+
     @PutMapping("/reminders/{reminderId}")
     public ResponseEntity<Reminder> updateReminder(@PathVariable int reminderId,
                                                    @RequestBody Reminder updated) {

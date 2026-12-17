@@ -24,6 +24,11 @@ public class ReminderService {
         return reminderRepository.findByBlockID(blockId);
     }
 
+    // Get all reminders across all time blocks in a schedule using a single join query
+    public List<Reminder> getRemindersBySchedule(int scheduleId) {
+        return reminderRepository.findByScheduleID(scheduleId);
+    }
+
     // Add a reminder to an existing time block (returns empty Optional if block does not exist)
     public Optional<Reminder> addReminder(int blockId, Reminder reminder) {
         if (!timeBlockRepository.existsById(blockId)) {
@@ -33,11 +38,15 @@ public class ReminderService {
         return Optional.of(reminderRepository.save(reminder));
     }
 
-    // Update a reminder's offset and reset sent = false so it will trigger again
+    // Update a reminder's offset and reset trigger state when the reminder occurrence changes
     public Optional<Reminder> updateReminder(int reminderId, Reminder updated) {
         return reminderRepository.findById(reminderId).map(existing -> {
-            existing.setOffsetMinutes(updated.getOffsetMinutes());
-            existing.setSent(false); // Reset so the newly updated reminder will trigger
+            if (existing.getOffsetMinutes() != updated.getOffsetMinutes()) {
+                existing.setOffsetMinutes(updated.getOffsetMinutes());
+                existing.setSent(false);
+                existing.setLastTriggeredForDate(null);
+                existing.setLastTriggeredAt(null);
+            }
             return reminderRepository.save(existing);
         });
     }
