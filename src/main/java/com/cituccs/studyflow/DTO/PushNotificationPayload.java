@@ -10,6 +10,8 @@ public class PushNotificationPayload {
     private String url;
     private String startsAt;
     private Integer offsetMinutes;
+    private String anchor;
+    private String blockType;
 
     public PushNotificationPayload() {}
 
@@ -93,5 +95,21 @@ public class PushNotificationPayload {
 
     public void setOffsetMinutes(Integer offsetMinutes) {
         this.offsetMinutes = offsetMinutes;
+    }
+
+    public String getAnchor() {
+        return anchor;
+    }
+
+    public void setAnchor(String anchor) {
+        this.anchor = anchor;
+    }
+
+    public String getBlockType() {
+        return blockType;
+    }
+
+    public void setBlockType(String blockType) {
+        this.blockType = blockType;
     }
 }

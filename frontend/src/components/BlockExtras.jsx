@@ -2,12 +2,13 @@ import { useState } from 'react'
 import '../extras.css'
 import { useNotifications } from '../context/NotificationContext'
 
-const OFFSETS = [5, 10, 15, 30, 60, 120, 1440]
+const OFFSETS = [0, 5, 10, 15, 30, 60, 120, 1440]
 
-function offsetLabel(m) {
-  if (m >= 1440 && m % 1440 === 0) return `${m / 1440} day${m > 1440 ? 's' : ''} before`
-  if (m >= 60 && m % 60 === 0) return `${m / 60} hour${m > 60 ? 's' : ''} before`
-  return `${m} minutes before`
+function offsetLabel(m, anchor = 'START') {
+  if (m === 0) return anchor === 'END' ? 'At end' : 'At start'
+  if (m >= 1440 && m % 1440 === 0) return `${m / 1440} day${m > 1440 ? 's' : ''}`
+  if (m >= 60 && m % 60 === 0) return `${m / 60} hour${m > 60 ? 's' : ''}`
+  return `${m} min`
 }
 
 export default function BlockExtras({ extras }) {
@@ -65,8 +66,17 @@ export default function BlockExtras({ extras }) {
             <select className="ex-select" aria-label="Reminder time" value={r.offsetMinutes}
               onChange={(e) => extras.setOffset(r.key, Number(e.target.value))}>
               {[...new Set([...OFFSETS, r.offsetMinutes])].sort((a, b) => a - b).map((m) => (
-                <option key={m} value={m}>{offsetLabel(m)}</option>
+                <option key={m} value={m}>{offsetLabel(m, r.anchor)}</option>
               ))}
+            </select>
+            <select
+              className="ex-select ex-select-anchor"
+              aria-label="Reminder anchor"
+              value={r.anchor || 'START'}
+              onChange={(e) => extras.setAnchor(r.key, e.target.value)}
+            >
+              <option value="START">{r.offsetMinutes === 0 ? 'When it starts' : 'Before start'}</option>
+              <option value="END">{r.offsetMinutes === 0 ? 'When it ends' : 'Before end'}</option>
             </select>
             {r.sent && <span className="ex-sent">sent</span>}
             <button type="button" className="ex-x" aria-label="Remove reminder" onClick={() => extras.removeReminder(r.key)}>

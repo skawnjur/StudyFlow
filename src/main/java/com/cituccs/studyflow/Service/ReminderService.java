@@ -35,14 +35,20 @@ public class ReminderService {
             return Optional.empty();
         }
         reminder.setBlockID(blockId);
+        reminder.setAnchor(Reminder.normalizeAnchor(reminder.getAnchor()));
         return Optional.of(reminderRepository.save(reminder));
     }
 
-    // Update a reminder's offset and reset trigger state when the reminder occurrence changes
+    // Update a reminder's offset or anchor and reset trigger state when the reminder occurrence changes
     public Optional<Reminder> updateReminder(int reminderId, Reminder updated) {
         return reminderRepository.findById(reminderId).map(existing -> {
-            if (existing.getOffsetMinutes() != updated.getOffsetMinutes()) {
+            String existingAnchor = Reminder.normalizeAnchor(existing.getAnchor());
+            String nextAnchor = Reminder.normalizeAnchor(updated.getAnchor());
+            boolean changed = existing.getOffsetMinutes() != updated.getOffsetMinutes()
+                    || !existingAnchor.equals(nextAnchor);
+            if (changed) {
                 existing.setOffsetMinutes(updated.getOffsetMinutes());
+                existing.setAnchor(nextAnchor);
                 existing.setSent(false);
                 existing.setLastTriggeredForDate(null);
                 existing.setLastTriggeredAt(null);

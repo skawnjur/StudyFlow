@@ -356,6 +356,10 @@ export function NotificationProvider({ children }) {
           const block = blockById.get(reminder.blockID)
           if (!block) continue
 
+          // TODO(you) — Step 4: Mirror the backend's START vs END anchor logic here!
+          // Check `const isEnd = (reminder.anchor || 'START').toUpperCase() === 'END'`
+          // Pick `block.endTime` when `isEnd` is true, else `block.startTime`,
+          // and pass `isEnd` into `buildReminderCopy(...)` so END reminders say "Finished" / "Ends in ...".
           const targetDay = parseDayIndex(block.dayOfWeek)
           const startMin = toMinutes(block.startTime)
           if (targetDay === null || Number.isNaN(startMin)) continue

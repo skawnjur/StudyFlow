@@ -135,6 +135,9 @@ public class ReminderDispatchScheduler {
                 continue;
             }
 
+            // TODO(you) — Step 1: Pick the target LocalTime based on reminder.isEndAnchor().
+            // Right now it always uses block.getStartTime().
+            // Update this so END-anchored reminders use block.getEndTime() (and skip if null).
             DayOfWeek blockDay = parseDayOfWeek(block.getDayOfWeek());
             if (blockDay == null || block.getStartTime() == null || reminder.getOffsetMinutes() < 0) {
                 skipped++;
@@ -234,6 +237,11 @@ public class ReminderDispatchScheduler {
             title = "Upcoming StudyFlow Block";
         }
 
+        // TODO(you) — Step 2: Update leadText & body for END-anchored reminders!
+        // Hint: pass reminder.isEndAnchor() into formatOffsetLead(...) so:
+        //   - START + 0 min -> "Starting now"
+        //   - END   + 0 min -> "Finished" (or "Block finished")
+        //   - END   + N min -> "Ends in N minutes"
         String leadText = formatOffsetLead(reminder.getOffsetMinutes());
         String formattedTime = startsAt.format(DISPLAY_TIME_FORMAT);
         String room = block.getRoomLocation() != null ? block.getRoomLocation().trim() : "";
@@ -241,7 +249,7 @@ public class ReminderDispatchScheduler {
                 ? leadText + " at " + formattedTime
                 : leadText + " at " + formattedTime + " • " + room;
 
-        return new PushNotificationPayload(
+        PushNotificationPayload payload = new PushNotificationPayload(
                 reminder.getReminderID(),
                 block.getBlockID(),
                 title,
@@ -251,6 +259,9 @@ public class ReminderDispatchScheduler {
                 startsAt.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME),
                 reminder.getOffsetMinutes()
         );
+        payload.setAnchor(Reminder.normalizeAnchor(reminder.getAnchor()));
+        payload.setBlockType(block.getBlockType());
+        return payload;
     }
 
     private String formatOffsetLead(int offsetMinutes) {

@@ -15,7 +15,12 @@ public class Reminder {
     @Column(name = "block_id", nullable = false)
     private int blockID;
 
+    public static final String ANCHOR_START = "START";
+    public static final String ANCHOR_END = "END";
+
     private int offsetMinutes;
+    @Column(length = 10)
+    private String anchor = ANCHOR_START;
     private boolean isSent;
     private LocalDate lastTriggeredForDate;
     private LocalDateTime lastTriggeredAt;
@@ -68,5 +73,24 @@ public class Reminder {
 
     public void setLastTriggeredAt(LocalDateTime lastTriggeredAt) {
         this.lastTriggeredAt = lastTriggeredAt;
+    }
+
+    public String getAnchor() {
+        return anchor;
+    }
+
+    public void setAnchor(String anchor) {
+        this.anchor = normalizeAnchor(anchor);
+    }
+
+    public boolean isEndAnchor() {
+        return ANCHOR_END.equals(normalizeAnchor(this.anchor));
+    }
+
+    public static String normalizeAnchor(String raw) {
+        if (raw != null && ANCHOR_END.equalsIgnoreCase(raw.trim())) {
+            return ANCHOR_END;
+        }
+        return ANCHOR_START;
     }
 }

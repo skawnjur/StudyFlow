@@ -4,8 +4,19 @@ import * as api from '../api/notes'
 let counter = 0
 const tmpKey = () => `new-${++counter}`
 
+function normalizeAnchor(raw) {
+  return typeof raw === 'string' && raw.trim().toUpperCase() === 'END' ? 'END' : 'START'
+}
+
 export function useBlockExtras(blockId) {
   const [notes, setNotes] = useState([])
+  // TODO(you) — Step 3: Auto-add default reminders for brand-new blocks (!blockId).
+  // Right now new blocks start with [].
+  // Change the initial state so when !blockId, every new block (CLASS, STUDY, PERSONAL)
+  // starts with:
+  //   1) { key: tmpKey(), offsetMinutes: 0, anchor: 'START', sent: false }  ("At start")
+  //   2) { key: tmpKey(), offsetMinutes: 0, anchor: 'END', sent: false }    ("At end")
+  // (Optionally also keep a "5 minutes before start" row if you want!)
   const [reminders, setReminders] = useState([])
   const [loading, setLoading] = useState(Boolean(blockId))
   const [error, setError] = useState('')
@@ -19,7 +30,13 @@ export function useBlockExtras(blockId) {
         if (cancelled) return
         // Jackson drops the "is" prefix, so isCompleted/isSent arrive as completed/sent
         const ns = n.map((x) => ({ key: x.noteID, noteID: x.noteID, content: x.content, completed: x.completed ?? x.isCompleted ?? false }))
-        const rs = r.map((x) => ({ key: x.reminderID, reminderID: x.reminderID, offsetMinutes: x.offsetMinutes, sent: x.sent ?? x.isSent ?? false }))
+        const rs = r.map((x) => ({
+          key: x.reminderID,
+          reminderID: x.reminderID,
+          offsetMinutes: x.offsetMinutes,
+          anchor: normalizeAnchor(x.anchor),
+          sent: x.sent ?? x.isSent ?? false,
+        }))
         orig.current = { notes: ns, reminders: rs }
         setNotes(ns)
         setReminders(rs)
@@ -39,9 +56,14 @@ export function useBlockExtras(blockId) {
   const toggleNote = (key) => setNotes((ns) => ns.map((n) => (n.key === key ? { ...n, completed: !n.completed } : n)))
   const removeNote = (key) => setNotes((ns) => ns.filter((n) => n.key !== key))
 
-  const addReminder = () => setReminders((rs) => [...rs, { key: tmpKey(), offsetMinutes: 15, sent: false }])
+  const addReminder = () =>
+    setReminders((rs) => [...rs, { key: tmpKey(), offsetMinutes: 15, anchor: 'START', sent: false }])
   const setOffset = (key, minutes) =>
     setReminders((rs) => rs.map((r) => (r.key === key ? { ...r, offsetMinutes: minutes, sent: false } : r)))
+  const setAnchor = (key, anchor) =>
+    setReminders((rs) =>
+      rs.map((r) => (r.key === key ? { ...r, anchor: normalizeAnchor(anchor), sent: false } : r)),
+    )
   const removeReminder = (key) => setReminders((rs) => rs.filter((r) => r.key !== key))
 
   // Call after the block itself is saved. Sends only what changed.
@@ -56,12 +78,29 @@ export function useBlockExtras(blockId) {
       ...notes
         .filter((n) => n.noteID && o.notes.find((x) => x.noteID === n.noteID)?.completed !== n.completed)
         .map((n) => api.toggleNote(n.noteID)),
-      ...reminders.filter((r) => !r.reminderID).map((r) => api.addReminder(id, r.offsetMinutes)),
+      ...reminders.filter((r) => !r.reminderID).map((r) => api.addReminder(id, r.offsetMinutes, r.anchor)),
       ...reminders
-        .filter((r) => r.reminderID && o.reminders.find((x) => x.reminderID === r.reminderID)?.offsetMinutes !== r.offsetMinutes)
-        .map((r) => api.updateReminder(r.reminderID, r.offsetMinutes)),
+        .filter((r) => {
+          if (!r.reminderID) return false
+          const prev = o.reminders.find((x) => x.reminderID === r.reminderID)
+          return prev?.offsetMinutes !== r.offsetMinutes || prev?.anchor !== r.anchor
+        })
+        .map((r) => api.updateReminder(r.reminderID, r.offsetMinutes, r.anchor)),
     ])
   }
 
-  return { notes, reminders, loading, error, addNote, toggleNote, removeNote, addReminder, setOffset, removeReminder, save }
+  return {
+    notes,
+    reminders,
+    loading,
+    error,
+    addNote,
+    toggleNote,
+    removeNote,
+    addReminder,
+    setOffset,
+    setAnchor,
+    removeReminder,
+    save,
+  }
 }
