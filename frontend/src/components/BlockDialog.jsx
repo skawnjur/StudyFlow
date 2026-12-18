@@ -61,7 +61,8 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
     e.preventDefault()
     if (!title.trim() && !code.trim()) return setError('Please enter a title or course code.')
     if (!start || !end) return setError('Please set a start and end time.')
-    if (end <= start) return setError('End time must be after the start time.')
+    if (end === start) return setError('End time must be different from start time.')
+    if (isClass && end < start) return setError('End time must be after the start time.')
     if (isClass && (start < MIN_TIME || end > MAX_TIME)) {
       return setError('Class times must be between 7:00 AM and 9:00 PM.')
     }
@@ -205,6 +206,12 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
             />
           </label>
         </div>
+
+        {!isClass && start && end && end < start && (
+          <p className="muted" style={{ marginTop: '-6px', fontSize: '0.85rem' }}>
+            Crosses midnight — ends the next day.
+          </p>
+        )}
 
         <label className="field">
           <span>Room / Location (optional)</span>
