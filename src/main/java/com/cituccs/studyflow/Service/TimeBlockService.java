@@ -45,19 +45,21 @@ public class TimeBlockService {
         if (block == null || block.getScheduleID() <= 0) {
             throw new IllegalArgumentException("A valid scheduleID is required.");
         }
-        validateTimeRange(block.getStartTime(), block.getEndTime());
+        validateTimeRange(block.getStartTime(), block.getEndTime(), block.getBlockType());
         if (!scheduleRepository.existsById(block.getScheduleID())) {
             return Optional.empty();
         }
+
         block.setPriorityLevel(normalizePriorityLevel(block.getPriorityLevel()));
         return Optional.of(timeBlockRepository.save(block));
     }
 
     public Optional<TimeBlock> updateBlock(int blockId, TimeBlock updated) {
         return timeBlockRepository.findById(blockId).map(existing -> {
+            String effectiveType = updated.getBlockType() != null ? updated.getBlockType() : existing.getBlockType();
             LocalTime effectiveStart = updated.getStartTime() != null ? updated.getStartTime() : existing.getStartTime();
             LocalTime effectiveEnd = updated.getEndTime() != null ? updated.getEndTime() : existing.getEndTime();
-            validateTimeRange(effectiveStart, effectiveEnd);
+            validateTimeRange(effectiveStart, effectiveEnd, effectiveType);
 
             if (updated.getBlockType() != null) existing.setBlockType(updated.getBlockType());
             if (updated.getCourseCode() != null) existing.setCourseCode(updated.getCourseCode());
@@ -94,11 +96,14 @@ public class TimeBlockService {
         return true;
     }
 
-    private void validateTimeRange(LocalTime startTime, LocalTime endTime) {
+    private void validateTimeRange(LocalTime startTime, LocalTime endTime, String blockType) {
         if (startTime == null || endTime == null) {
             throw new IllegalArgumentException("Both startTime and endTime are required.");
         }
-        if (!startTime.isBefore(endTime)) {
+        if (startTime.equals(endTime)) {
+            throw new IllegalArgumentException("endTime must be different from startTime.");
+        }
+        if ("CLASS".equalsIgnoreCase(blockType) && !startTime.isBefore(endTime)) {
             throw new IllegalArgumentException("endTime must be after startTime.");
         }
     }
