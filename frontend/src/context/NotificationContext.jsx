@@ -75,20 +75,21 @@ function parseDayIndex(rawDay) {
   return key in DAY_TO_JS_INDEX ? DAY_TO_JS_INDEX[key] : null
 }
 
-function formatOffsetLead(offsetMinutes) {
-  if (offsetMinutes === 0) return 'Starting now'
+function formatOffsetLead(offsetMinutes, isEnd = false) {
+  if (offsetMinutes === 0) return  isEnd ? 'Finished' : 'Starting now'
+  const prefix = isEnd ? 'Ends in' : 'Starts in'
   if (offsetMinutes >= 1440 && offsetMinutes % 1440 === 0) {
     const days = offsetMinutes / 1440
-    return `Starts in ${days} ${days === 1 ? 'day' : 'days'}`
+    return `${prefix} ${days} ${days === 1 ? 'day' : 'days'}`
   }
   if (offsetMinutes >= 60 && offsetMinutes % 60 === 0) {
     const hours = offsetMinutes / 60
-    return `Starts in ${hours} ${hours === 1 ? 'hour' : 'hours'}`
+    return `${prefix} ${hours} ${hours === 1 ? 'hour' : 'hours'}`
   }
-  return `Starts in ${offsetMinutes} ${offsetMinutes === 1 ? 'minute' : 'minutes'}`
+  return `${prefix} ${offsetMinutes} ${offsetMinutes === 1 ? 'minute' : 'minutes'}`
 }
 
-function buildReminderCopy(block, offsetMinutes, startMinutes) {
+function buildReminderCopy(block, offsetMinutes, targetMinutes, isEnd) {
   const courseCode = (block.courseCode || '').trim()
   const blockTitle = (block.title || '').trim()
 
@@ -107,8 +108,8 @@ function buildReminderCopy(block, offsetMinutes, startMinutes) {
     title = 'Upcoming StudyFlow Block'
   }
 
-  const lead = formatOffsetLead(offsetMinutes)
-  const timeStr = formatTime(startMinutes)
+  const lead = formatOffsetLead(offsetMinutes, isEnd)
+  const timeStr = formatTime(targetMinutes)
   const room = (block.roomLocation || '').trim()
   const body =
     !room || room.toUpperCase() === 'TBA'
@@ -360,9 +361,10 @@ export function NotificationProvider({ children }) {
           // Check `const isEnd = (reminder.anchor || 'START').toUpperCase() === 'END'`
           // Pick `block.endTime` when `isEnd` is true, else `block.startTime`,
           // and pass `isEnd` into `buildReminderCopy(...)` so END reminders say "Finished" / "Ends in ...".
+          const isEnd = (reminder.anchor || 'START').toUpperCase() === 'END'
           const targetDay = parseDayIndex(block.dayOfWeek)
-          const startMin = toMinutes(block.startTime)
-          if (targetDay === null || Number.isNaN(startMin)) continue
+          const targetMin = toMinutes(isEnd ? block.endTime : block.startTime)
+          if (targetDay === null || Number.isNaN(targetMin)) continue
 
           const lastTriggeredDate = normalizeDateString(reminder.lastTriggeredForDate)
 
@@ -380,8 +382,8 @@ export function NotificationProvider({ children }) {
               occDate.getFullYear(),
               occDate.getMonth(),
               occDate.getDate(),
-              Math.floor(startMin / 60),
-              startMin % 60,
+              Math.floor(targetMin / 60),
+              targetMin % 60,
               0,
               0,
             )
@@ -400,7 +402,7 @@ export function NotificationProvider({ children }) {
 
             if (!markSeen(dedupeKey)) break
 
-            const { title, body } = buildReminderCopy(block, reminder.offsetMinutes, startMin)
+            const { title, body } = buildReminderCopy(block, reminder.offsetMinutes, targetMin, isEnd)
             const tag = `studyflow-reminder-${reminder.reminderID}-${occDateStr}`
 
             pushToast({

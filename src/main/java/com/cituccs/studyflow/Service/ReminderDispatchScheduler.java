@@ -21,6 +21,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
@@ -139,7 +140,9 @@ public class ReminderDispatchScheduler {
             // Right now it always uses block.getStartTime().
             // Update this so END-anchored reminders use block.getEndTime() (and skip if null).
             DayOfWeek blockDay = parseDayOfWeek(block.getDayOfWeek());
-            if (blockDay == null || block.getStartTime() == null || reminder.getOffsetMinutes() < 0) {
+            LocalTime targetTime = reminder.isEndAnchor() ? block.getEndTime() :
+            block.getStartTime();
+            if (blockDay == null || targetTime == null || reminder.getOffsetMinutes() < 0) {
                 skipped++;
                 continue;
             }
@@ -154,7 +157,7 @@ public class ReminderDispatchScheduler {
                     continue;
                 }
 
-                ZonedDateTime startsAt = ZonedDateTime.of(occurrenceDate, block.getStartTime(), userZone);
+                ZonedDateTime startsAt = ZonedDateTime.of(occurrenceDate, targetTime, userZone);
                 ZonedDateTime triggerAt = startsAt.minusMinutes(reminder.getOffsetMinutes());
                 Instant triggerInstant = triggerAt.toInstant();
                 Instant windowEnd = triggerInstant.plus(GRACE_WINDOW);
@@ -242,7 +245,7 @@ public class ReminderDispatchScheduler {
         //   - START + 0 min -> "Starting now"
         //   - END   + 0 min -> "Finished" (or "Block finished")
         //   - END   + N min -> "Ends in N minutes"
-        String leadText = formatOffsetLead(reminder.getOffsetMinutes());
+        String leadText = formatOffsetLead(reminder.getOffsetMinutes(), reminder.isEndAnchor());
         String formattedTime = startsAt.format(DISPLAY_TIME_FORMAT);
         String room = block.getRoomLocation() != null ? block.getRoomLocation().trim() : "";
         String body = room.isEmpty() || "TBA".equalsIgnoreCase(room)
@@ -264,19 +267,20 @@ public class ReminderDispatchScheduler {
         return payload;
     }
 
-    private String formatOffsetLead(int offsetMinutes) {
+    private String formatOffsetLead(int offsetMinutes, boolean isEnd) {
         if (offsetMinutes == 0) {
-            return "Starting now";
+            return isEnd ? "Finished" : "Starting now";
         }
+        String prefix = isEnd ? "Ends in " : "Starts in ";
         if (offsetMinutes >= 1440 && offsetMinutes % 1440 == 0) {
             int days = offsetMinutes / 1440;
-            return "Starts in " + days + (days == 1 ? " day" : " days");
+            return prefix + days + (days == 1 ? " day" : " days");
         }
         if (offsetMinutes >= 60 && offsetMinutes % 60 == 0) {
             int hours = offsetMinutes / 60;
-            return "Starts in " + hours + (hours == 1 ? " hour" : " hours");
+            return prefix + hours + (hours == 1 ? " hour" : " hours");
         }
-        return "Starts in " + offsetMinutes + (offsetMinutes == 1 ? " minute" : " minutes");
+        return prefix + offsetMinutes + (offsetMinutes == 1 ? " minute" : " minutes");
     }
 
     static DayOfWeek parseDayOfWeek(String rawDay) {

@@ -17,7 +17,16 @@ export function useBlockExtras(blockId) {
   //   1) { key: tmpKey(), offsetMinutes: 0, anchor: 'START', sent: false }  ("At start")
   //   2) { key: tmpKey(), offsetMinutes: 0, anchor: 'END', sent: false }    ("At end")
   // (Optionally also keep a "5 minutes before start" row if you want!)
-  const [reminders, setReminders] = useState([])
+  const [reminders, setReminders] = useState(() => {
+    return blockId
+      ? []
+      : [
+          { key: tmpKey(), offsetMinutes: 5, anchor: 'START', sent: false }, // 5 minutes before start
+          { key: tmpKey(), offsetMinutes: 0, anchor: 'START', sent: false }, // when starts
+          { key: tmpKey(), offsetMinutes: 0, anchor: 'END', sent: false }, // when ends
+        ]
+  })
+
   const [loading, setLoading] = useState(Boolean(blockId))
   const [error, setError] = useState('')
   const orig = useRef({ notes: [], reminders: [] })
