@@ -2,6 +2,7 @@ import { useState } from 'react'
 import '../import.css'
 import * as submissions from '../api/submissions'
 import { createBlock, deleteBlock, updateBlock } from '../api/blocks'
+import { addReminder } from '../api/notes'
 import { toInputTime } from '../lib/blockUtils'
 
 const ORDER = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']
@@ -100,11 +101,19 @@ export default function ImportVerify({ scheduleId, onClose }) {
             await updateBlock(b.blockID, fields)
             await submissions.verifyBlock(b.blockID)
           }),
-          ...days.filter((d) => !c.blocks.some((b) => b.dayOfWeek === d)).map((d) =>
-            createBlock({
+          ...days.filter((d) => !c.blocks.some((b) => b.dayOfWeek === d)).map(async (d) => {
+            const created = await createBlock({
               ...fields, scheduleID: scheduleId, dayOfWeek: d, blockType: first.blockType,
               priorityLevel: first.priorityLevel, colorHex: first.colorHex, verified: true,
-            })),
+            })
+            if (created?.blockID) {
+              await Promise.all([
+                addReminder(created.blockID, 5, 'START'),
+                addReminder(created.blockID, 0, 'START'),
+                addReminder(created.blockID, 0, 'END'),
+              ])
+            }
+          }),
         ])
       }
       onClose()

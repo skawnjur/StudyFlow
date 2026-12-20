@@ -171,6 +171,10 @@ public class SubmittedScheduleService {
                     ? List.of()
                     : timeBlockRepository.saveAll(blocksToSave);
 
+            if (!persistedBlocks.isEmpty()) {
+                reminderService.createDefaultRemindersForBlocks(persistedBlocks);
+            }
+
             saved.setRawAiJson(scheduleParserHelper.toJson(persistedBlocks));
             saved.setParsingStatus("COMPLETED");
             saved.setErrorMessage(null);

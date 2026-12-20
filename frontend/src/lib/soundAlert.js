@@ -95,3 +95,22 @@ export async function playReminderChime({ force = false } = {}) {
     return false
   }
 }
+
+let alarmIntervalId = null
+
+// Repeats the chime every intervalMs until stopAlarmLoop() is called.
+// Always clears any previous interval first so two alarms never overlap.
+export function startAlarmLoop({ intervalMs = 1500 } = {}) {
+  stopAlarmLoop()
+  playReminderChime({ force: true })
+  alarmIntervalId = window.setInterval(() => {
+    playReminderChime({ force: true })
+  }, intervalMs)
+}
+
+export function stopAlarmLoop() {
+  if (alarmIntervalId !== null) {
+    clearInterval(alarmIntervalId)
+    alarmIntervalId = null
+  }
+}

@@ -59,6 +59,11 @@ public class TimeBlockService {
             LocalTime effectiveEnd = updated.getEndTime() != null ? updated.getEndTime() : existing.getEndTime();
             validateTimeRange(effectiveStart, effectiveEnd);
 
+            boolean scheduleTimingChanged =
+                    (updated.getDayOfWeek() != null && !updated.getDayOfWeek().equals(existing.getDayOfWeek()))
+                    || (updated.getStartTime() != null && !updated.getStartTime().equals(existing.getStartTime()))
+                    || (updated.getEndTime() != null && !updated.getEndTime().equals(existing.getEndTime()));
+
             if (updated.getBlockType() != null) existing.setBlockType(updated.getBlockType());
             if (updated.getCourseCode() != null) existing.setCourseCode(updated.getCourseCode());
             if (updated.getTitle() != null) existing.setTitle(updated.getTitle());
@@ -71,7 +76,11 @@ public class TimeBlockService {
             }
             if (updated.getColorHex() != null) existing.setColorHex(updated.getColorHex());
             // Preserve existing.isVerified() so normal edits never silently un-verify a block; use /verify instead
-            return timeBlockRepository.save(existing);
+            TimeBlock saved = timeBlockRepository.save(existing);
+            if (scheduleTimingChanged) {
+                reminderService.resetTriggersForBlock(blockId);
+            }
+            return saved;
         });
     }
 

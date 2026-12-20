@@ -2,11 +2,13 @@ package com.cituccs.studyflow.Service;
 
 import com.cituccs.studyflow.Controller.TimeBlockController;
 import com.cituccs.studyflow.Entity.Reminder;
+import com.cituccs.studyflow.Entity.TimeBlock;
 import com.cituccs.studyflow.Repository.ReminderRepository;
 import com.cituccs.studyflow.Repository.TimeBlockRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.web.servlet.MockMvc;
@@ -124,5 +126,67 @@ class ReminderServiceTest {
                 .andExpect(jsonPath("$[0].reminderID").value(9))
                 .andExpect(jsonPath("$[0].blockID").value(22))
                 .andExpect(jsonPath("$[0].offsetMinutes").value(60));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void createDefaultRemindersForBlocksSeedsOnlyBlocksWithoutReminders() {
+        TimeBlock emptyBlock = new TimeBlock();
+        emptyBlock.setBlockID(101);
+        TimeBlock existingBlock = new TimeBlock();
+        existingBlock.setBlockID(102);
+
+        Reminder existingReminder = new Reminder();
+        existingReminder.setReminderID(1);
+        existingReminder.setBlockID(102);
+        existingReminder.setOffsetMinutes(10);
+
+        when(reminderRepository.findByBlockID(101)).thenReturn(List.of());
+        when(reminderRepository.findByBlockID(102)).thenReturn(List.of(existingReminder));
+
+        int seeded = reminderService.createDefaultRemindersForBlocks(List.of(emptyBlock, existingBlock));
+
+        assertEquals(1, seeded);
+        ArgumentCaptor<List<Reminder>> captor = ArgumentCaptor.forClass(List.class);
+        verify(reminderRepository, times(1)).saveAll(captor.capture());
+        List<Reminder> saved = captor.getValue();
+        assertEquals(3, saved.size());
+        assertTrue(saved.stream().allMatch(r -> r.getBlockID() == 101 && !r.isSent()));
+        assertEquals(5, saved.get(0).getOffsetMinutes());
+        assertEquals("START", saved.get(0).getAnchor());
+        assertEquals(0, saved.get(1).getOffsetMinutes());
+        assertEquals("START", saved.get(1).getAnchor());
+        assertEquals(0, saved.get(2).getOffsetMinutes());
+        assertEquals("END", saved.get(2).getAnchor());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void backfillDefaultRemindersForExistingBlocksSeedsMissingAndIsIdempotent() {
+        TimeBlock blockWithReminders = new TimeBlock();
+        blockWithReminders.setBlockID(1);
+        TimeBlock oldBlockWithoutReminders = new TimeBlock();
+        oldBlockWithoutReminders.setBlockID(2);
+
+        when(timeBlockRepository.findAll()).thenReturn(List.of(blockWithReminders, oldBlockWithoutReminders));
+        when(reminderRepository.findDistinctBlockIdsWithReminders()).thenReturn(List.of(1));
+
+        int firstRun = reminderService.backfillDefaultRemindersForExistingBlocks();
+
+        assertEquals(1, firstRun);
+        ArgumentCaptor<List<Reminder>> captor = ArgumentCaptor.forClass(List.class);
+        verify(reminderRepository, times(1)).saveAll(captor.capture());
+        List<Reminder> saved = captor.getValue();
+        assertEquals(3, saved.size());
+        assertTrue(saved.stream().allMatch(r -> r.getBlockID() == 2));
+
+        // Second run: every block now has reminders, so nothing is inserted
+        clearInvocations(reminderRepository);
+        when(reminderRepository.findDistinctBlockIdsWithReminders()).thenReturn(List.of(1, 2));
+
+        int secondRun = reminderService.backfillDefaultRemindersForExistingBlocks();
+
+        assertEquals(0, secondRun);
+        verify(reminderRepository, never()).saveAll(any());
     }
 }

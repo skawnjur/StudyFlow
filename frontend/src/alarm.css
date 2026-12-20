@@ -1,0 +1,116 @@
+/* Sticky ringing reminder pop-up styles (extends .toast-card in notifications.css). */
+
+@keyframes alarmPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.35), 0 12px 32px rgba(15, 23, 42, 0.18);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(220, 38, 38, 0), 0 12px 32px rgba(15, 23, 42, 0.18);
+  }
+}
+
+@keyframes bellShake {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  15% {
+    transform: rotate(14deg);
+  }
+  30% {
+    transform: rotate(-12deg);
+  }
+  45% {
+    transform: rotate(10deg);
+  }
+  60% {
+    transform: rotate(-8deg);
+  }
+  75% {
+    transform: rotate(4deg);
+  }
+}
+
+.toast-card.toast-sticky {
+  flex-direction: column;
+  gap: 10px;
+  border-color: var(--danger-border);
+  border-left: 4px solid var(--danger);
+  animation: alarmPulse 1.5s infinite;
+}
+
+.toast-sticky-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+}
+
+.toast-card.toast-sticky .toast-icon {
+  background: var(--danger-soft);
+  color: var(--danger);
+  animation: bellShake 1.5s infinite;
+  transform-origin: top center;
+}
+
+.toast-sticky-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.toast-type-tag {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.toast-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+
+.toast-btn-stop {
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.toast-btn-stop:hover {
+  filter: brightness(0.92);
+}
+
+.toast-btn-snooze {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.toast-btn-snooze:hover {
+  background: var(--bg);
+}
+
+.toast-snooze-limit {
+  font-size: 11px;
+  color: var(--muted);
+}

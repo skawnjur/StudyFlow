@@ -18,6 +18,8 @@ function parsePushPayload(event) {
     url: '/',
     startsAt: null,
     offsetMinutes: null,
+    anchor: 'START',
+    blockType: null,
   }
 
   if (!event.data) return defaults
@@ -48,7 +50,16 @@ function parsePushPayload(event) {
     url: sanitizeUrl(parsed.url),
     startsAt: typeof parsed.startsAt === 'string' ? parsed.startsAt : null,
     offsetMinutes: typeof parsed.offsetMinutes === 'number' ? parsed.offsetMinutes : null,
+    anchor: typeof parsed.anchor === 'string' && parsed.anchor.trim() ? parsed.anchor.trim().toUpperCase() : 'START',
+    blockType: typeof parsed.blockType === 'string' && parsed.blockType.trim() ? parsed.blockType.trim().toUpperCase() : null,
   }
+}
+
+// STUDY and PERSONAL reminders (start and end) stay on screen until the user interacts with them.
+// CLASS reminders stay as normal notifications.
+function isStickyReminder(payload) {
+  if (!payload) return false
+  return payload.blockType === 'STUDY' || payload.blockType === 'PERSONAL'
 }
 
 // Allow only safe relative paths or same-origin URLs; everything else falls back to '/'.
@@ -68,6 +79,7 @@ function sanitizeUrl(rawUrl) {
 
 self.addEventListener('push', (event) => {
   const payload = parsePushPayload(event)
+  const sticky = isStickyReminder(payload)
 
   const notificationOptions = {
     body: payload.body,
@@ -75,13 +87,19 @@ self.addEventListener('push', (event) => {
     badge: '/icon-192.png',
     tag: payload.tag,
     renotify: true,
+    requireInteraction: sticky,
     silent: false,
-    vibrate: [200, 100, 200],
+    vibrate: sticky ? [500, 200, 500, 200, 500] : [200, 100, 200],
     data: {
       url: payload.url,
       blockId: payload.blockId,
       reminderId: payload.reminderId,
       startsAt: payload.startsAt,
+      anchor: payload.anchor,
+      blockType: payload.blockType,
+      title: payload.title,
+      body: payload.body,
+      tag: payload.tag,
     },
   }
 
@@ -107,7 +125,8 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
-  const targetPath = sanitizeUrl(event.notification?.data?.url)
+  const notifData = event.notification?.data || {}
+  const targetPath = sanitizeUrl(notifData.url)
   const targetUrl = new URL(targetPath, self.location.origin).href
 
   event.waitUntil(
@@ -118,6 +137,9 @@ self.addEventListener('notificationclick', (event) => {
           try {
             const clientUrl = new URL(client.url)
             if (clientUrl.origin === self.location.origin && 'focus' in client) {
+              if (isStickyReminder(notifData)) {
+                client.postMessage({ type: 'REMINDER_PUSH', payload: notifData })
+              }
               return client.focus()
             }
           } catch {
