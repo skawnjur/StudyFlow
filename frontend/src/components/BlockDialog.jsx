@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import BlockExtras from './BlockExtras'
+import { usePomodoro } from '../context/PomodoroContext'
 import { useBlockExtras } from '../hooks/useBlockExtras'
 import {
   DAYS,
@@ -39,6 +40,7 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
   const [busy, setBusy] = useState(false)
   const firstRef = useRef(null)
   const extras = useBlockExtras(block?.blockID)
+  const { startSession } = usePomodoro()
 
   useEffect(() => {
     firstRef.current?.focus()
@@ -259,19 +261,34 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
             </button>
           </div>
         ) : (
-          <div className="dialog-footer">
-            {editing && (
-              <button type="button" className="btn btn-outline btn-delete" disabled={busy} onClick={() => setConfirmDelete(true)}>
-                Delete
+          <>
+            {editing && type === 'STUDY' && (
+              <button
+                type="button"
+                className="btn btn-outline btn-block-pomo"
+                disabled={busy}
+                onClick={() => {
+                  startSession(block)
+                  onClose()
+                }}
+              >
+                Start Pomodoro
               </button>
             )}
-            <button type="button" className="btn btn-ghost" onClick={onClose}>
-              Cancel
-            </button>
-            <button type="submit" className="btn btn-primary" disabled={busy}>
-              {busy ? 'Saving...' : editing ? 'Save Changes' : 'Add Block'}
-            </button>
-          </div>
+            <div className="dialog-footer">
+              {editing && (
+                <button type="button" className="btn btn-outline btn-delete" disabled={busy} onClick={() => setConfirmDelete(true)}>
+                  Delete
+                </button>
+              )}
+              <button type="button" className="btn btn-ghost" onClick={onClose}>
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={busy}>
+                {busy ? 'Saving...' : editing ? 'Save Changes' : 'Add Block'}
+              </button>
+            </div>
+          </>
         )}
       </form>
     </div>

@@ -1,6 +1,7 @@
 import '../notifications.css'
 import '../alarm.css'
 import { useNotifications } from '../context/NotificationContext'
+import { usePomodoro } from '../context/PomodoroContext'
 
 function BellIcon() {
   return (
@@ -13,6 +14,7 @@ function BellIcon() {
 
 export default function NotificationToast() {
   const { toasts, dismissToast, snoozeToast, maxSnoozes } = useNotifications()
+  const { startSession } = usePomodoro()
 
   if (!toasts.length) return null
 
@@ -53,6 +55,18 @@ export default function NotificationToast() {
                   </button>
                 ) : (
                   <span className="toast-snooze-limit">Max snoozes reached</span>
+                )}
+                {toast.blockType === 'STUDY' && toast.anchor !== 'END' && (
+                  <button
+                    type="button"
+                    className="toast-btn-snooze"
+                    onClick={() => {
+                      startSession({ blockID: toast.blockId, title: toast.title })
+                      dismissToast(toast.id)
+                    }}
+                  >
+                    Start Pomodoro
+                  </button>
                 )}
               </div>
             </div>

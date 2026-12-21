@@ -1,7 +1,7 @@
 import { useAuth } from '../context/AuthContext'
 
-// NEW: phone-only bottom bar from the Figma mobile design: Week / Import (AI) / Logout.
-export default function BottomTabBar({ activeTab = 'week', onWeek, onImport }) {
+// NEW: phone-only bottom bar from the Figma mobile design: Week / Pomodoro / Import (AI) / Logout.
+export default function BottomTabBar({ activeTab = 'week', pomodoroActive = false, onWeek, onPomodoro, onImport }) {
   const { logout } = useAuth()
   const isWeek = activeTab === 'week'
   const isImport = activeTab === 'import'
@@ -20,6 +20,21 @@ export default function BottomTabBar({ activeTab = 'week', onWeek, onImport }) {
         </svg>
         <span>Week</span>
       </button>
+
+      {onPomodoro && (
+        <button
+          type="button"
+          className={`tabbar-item${pomodoroActive ? ' active' : ''}`}
+          onClick={onPomodoro}
+        >
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="13" r="8" />
+            <path d="M12 9v4l2.5 1.5" />
+            <path d="M9 2h6" />
+          </svg>
+          <span>Pomodoro</span>
+        </button>
+      )}
 
       <button
         type="button"

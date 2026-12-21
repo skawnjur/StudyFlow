@@ -493,6 +493,17 @@
 .swatch.selected {
   box-shadow: 0 0 0 2px var(--text);
 }
+.btn-block-pomo {
+  width: 100%;
+  flex-shrink: 0;
+  border-color: #c7d2fe;
+  background: var(--indigo-soft);
+  color: var(--indigo);
+}
+.btn-block-pomo:hover:not(:disabled) {
+  background: #e0e7ff;
+  border-color: #a5b4fc;
+}
 .dialog-footer .btn-delete {
   margin-right: auto;
   border-color: var(--danger-border);
