@@ -11,10 +11,10 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 
 @Service
 public class ReminderService {
@@ -39,13 +39,24 @@ public class ReminderService {
         return reminderRepository.findByScheduleID(scheduleId);
     }
 
-    // Add a reminder to an existing time block (returns empty Optional if block does not exist)
+    // Add a reminder to an existing time block (returns existing row instead of duplicating identical timing)
     public Optional<Reminder> addReminder(int blockId, Reminder reminder) {
         if (!timeBlockRepository.existsById(blockId)) {
             return Optional.empty();
         }
+        String normalizedAnchor = Reminder.normalizeAnchor(reminder.getAnchor());
+        List<Reminder> existing = reminderRepository.findByBlockID(blockId);
+        if (existing != null) {
+            for (Reminder current : existing) {
+                if (current != null
+                        && current.getOffsetMinutes() == reminder.getOffsetMinutes()
+                        && Reminder.normalizeAnchor(current.getAnchor()).equals(normalizedAnchor)) {
+                    return Optional.of(current);
+                }
+            }
+        }
         reminder.setBlockID(blockId);
-        reminder.setAnchor(Reminder.normalizeAnchor(reminder.getAnchor()));
+        reminder.setAnchor(normalizedAnchor);
         return Optional.of(reminderRepository.save(reminder));
     }
 
@@ -95,7 +106,7 @@ public class ReminderService {
         reminderRepository.saveAll(reminders);
     }
 
-    // Seed default reminders (5m before start, at start, at end) for newly imported blocks that have none
+    // Seed default reminders (5m before start, at start, at end) for new blocks, or fill missing start/end alarms
     public int createDefaultRemindersForBlocks(List<TimeBlock> blocks) {
         if (blocks == null || blocks.isEmpty()) {
             return 0;
@@ -106,9 +117,16 @@ public class ReminderService {
             if (block == null || block.getBlockID() <= 0) {
                 continue;
             }
-            if (reminderRepository.findByBlockID(block.getBlockID()).isEmpty()) {
+            List<Reminder> existing = reminderRepository.findByBlockID(block.getBlockID());
+            if (existing == null || existing.isEmpty()) {
                 toSave.addAll(buildDefaultReminders(block.getBlockID()));
                 seededBlockCount++;
+            } else {
+                List<Reminder> missing = buildMissingStartEndReminders(block.getBlockID(), existing);
+                if (!missing.isEmpty()) {
+                    toSave.addAll(missing);
+                    seededBlockCount++;
+                }
             }
         }
         if (!toSave.isEmpty()) {
@@ -117,7 +135,7 @@ public class ReminderService {
         return seededBlockCount;
     }
 
-    // Automatically backfill existing blocks that have zero reminders once the app is ready
+    // Automatically backfill existing blocks that lack start/end reminders once the app is ready
     @EventListener(ApplicationReadyEvent.class)
     public void backfillDefaultRemindersOnStartup() {
         try {
@@ -135,8 +153,17 @@ public class ReminderService {
         if (allBlocks == null || allBlocks.isEmpty()) {
             return 0;
         }
-        List<Integer> existingIds = reminderRepository.findDistinctBlockIdsWithReminders();
-        Set<Integer> blocksWithReminders = existingIds != null ? new HashSet<>(existingIds) : Set.of();
+        List<Reminder> allReminders = reminderRepository.findAll();
+        Map<Integer, List<Reminder>> remindersByBlock = new HashMap<>();
+        if (allReminders != null) {
+            for (Reminder reminder : allReminders) {
+                if (reminder != null) {
+                    remindersByBlock
+                            .computeIfAbsent(reminder.getBlockID(), ignored -> new ArrayList<>())
+                            .add(reminder);
+                }
+            }
+        }
 
         List<Reminder> toSave = new ArrayList<>();
         int seededBlockCount = 0;
@@ -144,15 +171,46 @@ public class ReminderService {
             if (block == null || block.getBlockID() <= 0) {
                 continue;
             }
-            if (!blocksWithReminders.contains(block.getBlockID())) {
+            List<Reminder> existing = remindersByBlock.getOrDefault(block.getBlockID(), List.of());
+            if (existing.isEmpty()) {
                 toSave.addAll(buildDefaultReminders(block.getBlockID()));
                 seededBlockCount++;
+            } else {
+                List<Reminder> missing = buildMissingStartEndReminders(block.getBlockID(), existing);
+                if (!missing.isEmpty()) {
+                    toSave.addAll(missing);
+                    seededBlockCount++;
+                }
             }
         }
         if (!toSave.isEmpty()) {
             reminderRepository.saveAll(toSave);
         }
         return seededBlockCount;
+    }
+
+    private List<Reminder> buildMissingStartEndReminders(int blockId, List<Reminder> existing) {
+        boolean hasAtStart = false;
+        boolean hasAtEnd = false;
+        for (Reminder reminder : existing) {
+            if (reminder == null || reminder.getOffsetMinutes() != 0) {
+                continue;
+            }
+            String anchor = Reminder.normalizeAnchor(reminder.getAnchor());
+            if (Reminder.ANCHOR_START.equals(anchor)) {
+                hasAtStart = true;
+            } else if (Reminder.ANCHOR_END.equals(anchor)) {
+                hasAtEnd = true;
+            }
+        }
+        List<Reminder> missing = new ArrayList<>();
+        if (!hasAtStart) {
+            missing.add(createDefaultReminder(blockId, 0, Reminder.ANCHOR_START));
+        }
+        if (!hasAtEnd) {
+            missing.add(createDefaultReminder(blockId, 0, Reminder.ANCHOR_END));
+        }
+        return missing;
     }
 
     private List<Reminder> buildDefaultReminders(int blockId) {

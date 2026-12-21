@@ -25,18 +25,17 @@ import { useSchedules } from './ScheduleContext'
 const NotificationContext = createContext(null)
 
 const DEDUPE_STORAGE_KEY = 'studyflow.firedReminders'
-const POLL_INTERVAL_MS = 15_000
+const POLL_INTERVAL_MS = 10_000
 const GRACE_WINDOW_MS = 5 * 60_000
 const PUSH_FALLBACK_DELAY_MS = 10_000
 const TOAST_AUTO_DISMISS_MS = 12_000
 const SNOOZE_DELAY_MS = 5 * 60_000
 const MAX_SNOOZES = 3
 
-// Pure rule: STUDY and PERSONAL reminders (start and end) keep ringing until tapped.
-// CLASS reminders stay as normal notifications.
-function shouldRingPersistently(blockType) {
-  const normalizedType = typeof blockType === 'string' ? blockType.trim().toUpperCase() : ''
-  return normalizedType === 'STUDY' || normalizedType === 'PERSONAL'
+// Pure rule: every block (CLASS, STUDY, PERSONAL) rings persistently when it starts or ends (offsetMinutes === 0).
+// Early heads-up reminders (offsetMinutes > 0) and test pushes stay as normal notifications with a soft chime.
+function shouldRingPersistently({ offsetMinutes, blockId = null, reminderId = null } = {}) {
+  return offsetMinutes === 0 && (blockId != null || reminderId != null)
 }
 
 const DAY_TO_JS_INDEX = {
@@ -130,11 +129,20 @@ function buildReminderCopy(block, offsetMinutes, targetMinutes, isEnd = false) {
   return { title, body }
 }
 
+function extractMinutesFromIso(isoString) {
+  if (typeof isoString !== 'string') return null
+  const parsed = new Date(isoString)
+  if (Number.isNaN(parsed.getTime())) return null
+  return parsed.getHours() * 60 + parsed.getMinutes()
+}
+
 function extractDedupeKeyFromPayload(payload) {
   const tag = typeof payload?.tag === 'string' ? payload.tag.trim() : ''
+  const minuteSuffix = extractMinutesFromIso(payload?.startsAt)
+  const minPart = minuteSuffix != null ? `:${minuteSuffix}` : ''
   const tagMatch = tag.match(/^studyflow-reminder-(\d+)-(\d{4}-\d{2}-\d{2})$/)
   if (tagMatch) {
-    return `reminder:${tagMatch[1]}:${tagMatch[2]}`
+    return `reminder:${tagMatch[1]}:${tagMatch[2]}${minPart}`
   }
 
   if (payload?.reminderId != null) {
@@ -150,7 +158,7 @@ function extractDedupeKeyFromPayload(payload) {
     if (!dateStr) {
       dateStr = formatLocalDate(new Date())
     }
-    return `reminder:${payload.reminderId}:${dateStr}`
+    return `reminder:${payload.reminderId}:${dateStr}${minPart}`
   }
 
   // Test or ad-hoc push: dedupe by tag + startsAt (or 5s bucket) so one push never plays twice.
@@ -285,10 +293,10 @@ export function NotificationProvider({ children }) {
     [],
   )
 
-  // Single decision point used by BOTH Service Worker pushes and the 30s foreground poll.
+  // Single decision point used by BOTH Service Worker pushes and the 15s foreground/background-tab poll.
   const routeReminder = useCallback(
     (info) => {
-      const sticky = shouldRingPersistently(info.blockType)
+      const sticky = shouldRingPersistently(info)
       pushToast({ ...info, sticky, snoozeCount: info.snoozeCount ?? 0 })
       if (!sticky) {
         playReminderChime()
@@ -347,18 +355,27 @@ export function NotificationProvider({ children }) {
     }
   }, [])
 
-  // Unlock Web Audio on the user's very first click/tap/keypress anywhere in the app,
-  // so browser autoplay rules don't silently mute ringing alarms later.
+  // Keep retrying Web Audio unlock on user interactions until AudioContext is actually running.
+  // Once unlocked, remove the listeners so there is zero ongoing overhead.
   useEffect(() => {
-    function handleFirstGesture() {
-      unlockAudio()
+    let unlocked = false
+    function cleanup() {
+      window.removeEventListener('pointerdown', handleGesture)
+      window.removeEventListener('click', handleGesture)
+      window.removeEventListener('keydown', handleGesture)
     }
-    window.addEventListener('pointerdown', handleFirstGesture, { once: true, passive: true })
-    window.addEventListener('keydown', handleFirstGesture, { once: true, passive: true })
-    return () => {
-      window.removeEventListener('pointerdown', handleFirstGesture)
-      window.removeEventListener('keydown', handleFirstGesture)
+    async function handleGesture() {
+      if (unlocked) return
+      const ok = await unlockAudio()
+      if (ok) {
+        unlocked = true
+        cleanup()
+      }
     }
+    window.addEventListener('pointerdown', handleGesture, { passive: true })
+    window.addEventListener('click', handleGesture, { passive: true })
+    window.addEventListener('keydown', handleGesture, { passive: true })
+    return cleanup
   }, [])
 
   // Silently sync existing subscription & VAPID status on login (never triggers permission prompt).
@@ -424,6 +441,7 @@ export function NotificationProvider({ children }) {
         reminderId: payload.reminderId ?? null,
         blockType: payload.blockType ?? null,
         anchor: payload.anchor ?? 'START',
+        offsetMinutes: payload.offsetMinutes ?? null,
       })
     }
 
@@ -433,9 +451,9 @@ export function NotificationProvider({ children }) {
     }
   }, [markSeen, routeReminder])
 
-  // Lightweight foreground monitor:
-  // Polls active schedule blocks + reminders every 15s while the tab is visible so in-app pop-ups
-  // and ringing alarms always fire even if OS notification permission isn't granted yet.
+  // Lightweight in-app monitor:
+  // Polls active schedule blocks + reminders every 15s even in background tabs so automatic start/end
+  // alarms and ringing pop-ups always fire without requiring manual reminder setup or Web Push.
   useEffect(() => {
     if (!userId || !scheduleId) return undefined
 
@@ -444,7 +462,7 @@ export function NotificationProvider({ children }) {
     let inFlight = false
 
     async function checkDueReminders() {
-      if (cancelled || inFlight || document.visibilityState !== 'visible') return
+      if (cancelled || inFlight) return
       inFlight = true
 
       try {
@@ -455,20 +473,48 @@ export function NotificationProvider({ children }) {
         if (cancelled || !Array.isArray(blocks) || !Array.isArray(reminders)) return
 
         const blockById = new Map(blocks.map((b) => [b.blockID, b]))
+        const existingExactKeys = new Set()
+        for (const r of reminders) {
+          if (!r || r.offsetMinutes !== 0 || r.blockID == null) continue
+          const anchor = (r.anchor || 'START').trim().toUpperCase() === 'END' ? 'END' : 'START'
+          existingExactKeys.add(`${r.blockID}:${anchor}`)
+        }
+
+        const effectiveReminders = [...reminders]
+        for (const block of blocks) {
+          if (!block || block.blockID == null) continue
+          if (!existingExactKeys.has(`${block.blockID}:START`)) {
+            effectiveReminders.push({
+              reminderID: null,
+              blockID: block.blockID,
+              offsetMinutes: 0,
+              anchor: 'START',
+              lastTriggeredForDate: null,
+              autoKey: 'start',
+            })
+          }
+          if (!existingExactKeys.has(`${block.blockID}:END`)) {
+            effectiveReminders.push({
+              reminderID: null,
+              blockID: block.blockID,
+              offsetMinutes: 0,
+              anchor: 'END',
+              lastTriggeredForDate: null,
+              autoKey: 'end',
+            })
+          }
+        }
+
         const now = new Date()
         const nowMs = now.getTime()
         const delayMs = pushSubscribedRef.current ? PUSH_FALLBACK_DELAY_MS : 0
 
-        for (const reminder of reminders) {
-          if (!reminder || reminder.reminderID == null || reminder.offsetMinutes < 0) continue
+        for (const reminder of effectiveReminders) {
+          if (!reminder || (reminder.reminderID == null && !reminder.autoKey) || reminder.offsetMinutes < 0) continue
           const block = blockById.get(reminder.blockID)
           if (!block) continue
 
-          // TODO(you) — Step 4: Mirror the backend's START vs END anchor logic here!
-          // Check `const isEnd = (reminder.anchor || 'START').toUpperCase() === 'END'`
-          // Pick `block.endTime` when `isEnd` is true, else `block.startTime`,
-          // and pass `isEnd` into `buildReminderCopy(...)` so END reminders say "Finished" / "Ends in ...".
-          const isEnd = (reminder.anchor || 'START').toUpperCase() === 'END'
+          const isEnd = (reminder.anchor || 'START').trim().toUpperCase() === 'END'
           const targetDay = parseDayIndex(block.dayOfWeek)
           const targetMin = toMinutes(isEnd ? block.endTime : block.startTime)
           if (targetDay === null || Number.isNaN(targetMin)) continue
@@ -495,14 +541,23 @@ export function NotificationProvider({ children }) {
               0,
             )
             const triggerMs = startsAt.getTime() - reminder.offsetMinutes * 60_000
-            const windowStart = triggerMs + delayMs
+            // Exact start/end alarms (offsetMinutes === 0) fire immediately on the minute without waiting for push delay.
+            const effectiveDelayMs = reminder.offsetMinutes === 0 || reminder.autoKey ? 0 : delayMs
+            const windowStart = triggerMs + effectiveDelayMs
             const windowEnd = triggerMs + GRACE_WINDOW_MS
 
             if (nowMs < windowStart || nowMs >= windowEnd) continue
 
-            const dedupeKey = `reminder:${reminder.reminderID}:${occDateStr}`
+            const dedupeKey =
+              reminder.reminderID != null
+                ? `reminder:${reminder.reminderID}:${occDateStr}:${targetMin}`
+                : `auto:${block.blockID}:${reminder.autoKey}:${occDateStr}:${targetMin}`
             const alreadyDispatchedByBackend = lastTriggeredDate === occDateStr
-            const sticky = shouldRingPersistently(block.blockType)
+            const sticky = shouldRingPersistently({
+              offsetMinutes: reminder.offsetMinutes,
+              blockId: block.blockID,
+              reminderId: reminder.reminderID,
+            })
 
             // If backend already pushed a normal (non-sticky) reminder, avoid double-notifying.
             // For sticky alarms, still show the in-tab ringing pop-up if this tab hasn't seen it yet.
@@ -514,7 +569,10 @@ export function NotificationProvider({ children }) {
             if (!markSeen(dedupeKey)) break
 
             const { title, body } = buildReminderCopy(block, reminder.offsetMinutes, targetMin, isEnd)
-            const tag = `studyflow-reminder-${reminder.reminderID}-${occDateStr}`
+            const tag =
+              reminder.reminderID != null
+                ? `studyflow-reminder-${reminder.reminderID}-${occDateStr}`
+                : `studyflow-auto-${block.blockID}-${reminder.autoKey}-${occDateStr}`
 
             routeReminder({
               title,
@@ -524,6 +582,7 @@ export function NotificationProvider({ children }) {
               reminderId: reminder.reminderID,
               blockType: block.blockType ?? null,
               anchor: isEnd ? 'END' : 'START',
+              offsetMinutes: reminder.offsetMinutes,
             })
 
             // Only show a local OS notification if the backend did NOT already send a Web Push.
@@ -543,7 +602,7 @@ export function NotificationProvider({ children }) {
           }
         }
       } catch {
-        // Silent fallback failure; next visible tick or visibilitychange will retry.
+        // Silent fallback failure; next tick or visibilitychange will retry.
       } finally {
         inFlight = false
       }
@@ -568,15 +627,12 @@ export function NotificationProvider({ children }) {
       setPermission(getPermissionState(caps))
 
       if (document.visibilityState === 'visible') {
+        checkDueReminders()
         startPolling()
-      } else {
-        stopPolling()
       }
     }
 
-    if (document.visibilityState === 'visible') {
-      startPolling()
-    }
+    startPolling()
 
     document.addEventListener('visibilitychange', handleVisibilityChange)
     return () => {

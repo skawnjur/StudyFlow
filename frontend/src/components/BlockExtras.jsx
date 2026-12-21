@@ -61,6 +61,7 @@ export default function BlockExtras({ extras }) {
 
       <div className="ex-group">
         <span className="ex-title">Reminders</span>
+        <p className="ex-note">Start and end alarms ring automatically for every block. Add optional early reminders below.</p>
         {reminders.map((r) => (
           <div className="ex-row" key={r.key}>
             <select className="ex-select" aria-label="Reminder time" value={r.offsetMinutes}

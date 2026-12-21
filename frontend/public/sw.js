@@ -55,11 +55,11 @@ function parsePushPayload(event) {
   }
 }
 
-// STUDY and PERSONAL reminders (start and end) stay on screen until the user interacts with them.
-// CLASS reminders stay as normal notifications.
+// Start (0m START) and end (0m END) reminders for every block stay on screen until tapped.
+// Early heads-up reminders and test pushes stay as normal notifications.
 function isStickyReminder(payload) {
   if (!payload) return false
-  return payload.blockType === 'STUDY' || payload.blockType === 'PERSONAL'
+  return payload.offsetMinutes === 0 && (payload.blockId != null || payload.reminderId != null)
 }
 
 // Allow only safe relative paths or same-origin URLs; everything else falls back to '/'.
@@ -95,6 +95,7 @@ self.addEventListener('push', (event) => {
       blockId: payload.blockId,
       reminderId: payload.reminderId,
       startsAt: payload.startsAt,
+      offsetMinutes: payload.offsetMinutes,
       anchor: payload.anchor,
       blockType: payload.blockType,
       title: payload.title,

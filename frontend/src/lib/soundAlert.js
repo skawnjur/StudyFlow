@@ -52,9 +52,9 @@ export async function unlockAudio() {
   }
 }
 
-// Synthesizes a clean two-tone rising notification chime (C6 -> E6).
+// Synthesizes a clean rising notification chime (or a louder, sharper alarm tone when alarm = true).
 // Safely catches browser autoplay blocks and never throws.
-export async function playReminderChime({ force = false } = {}) {
+export async function playReminderChime({ force = false, alarm = false } = {}) {
   if (!force && !isSoundEnabled()) return false
 
   const ctx = getOrCreateContext()
@@ -67,16 +67,22 @@ export async function playReminderChime({ force = false } = {}) {
     if (ctx.state !== 'running') return false
 
     const now = ctx.currentTime
-    const notes = [
-      { freq: 880, start: now, duration: 0.18, gain: 0.16 }, // A5
-      { freq: 1174.66, start: now + 0.14, duration: 0.28, gain: 0.18 }, // D6
-    ]
+    const notes = alarm
+      ? [
+          { freq: 880, start: now, duration: 0.16, gain: 0.30 },
+          { freq: 1174.66, start: now + 0.18, duration: 0.16, gain: 0.32 },
+          { freq: 1318.51, start: now + 0.36, duration: 0.24, gain: 0.32 },
+        ]
+      : [
+          { freq: 880, start: now, duration: 0.18, gain: 0.16 }, // A5
+          { freq: 1174.66, start: now + 0.14, duration: 0.28, gain: 0.18 }, // D6
+        ]
 
     for (const note of notes) {
       const osc = ctx.createOscillator()
       const env = ctx.createGain()
 
-      osc.type = 'sine'
+      osc.type = alarm ? 'triangle' : 'sine'
       osc.frequency.setValueAtTime(note.freq, note.start)
 
       env.gain.setValueAtTime(0.0001, note.start)
@@ -98,13 +104,13 @@ export async function playReminderChime({ force = false } = {}) {
 
 let alarmIntervalId = null
 
-// Repeats the chime every intervalMs until stopAlarmLoop() is called.
+// Repeats the alarm tone every intervalMs until stopAlarmLoop() is called.
 // Always clears any previous interval first so two alarms never overlap.
 export function startAlarmLoop({ intervalMs = 1500 } = {}) {
   stopAlarmLoop()
-  playReminderChime({ force: true })
+  playReminderChime({ force: true, alarm: true })
   alarmIntervalId = window.setInterval(() => {
-    playReminderChime({ force: true })
+    playReminderChime({ force: true, alarm: true })
   }, intervalMs)
 }
 

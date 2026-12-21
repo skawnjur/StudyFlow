@@ -50,7 +50,9 @@ public class TimeBlockService {
             return Optional.empty();
         }
         block.setPriorityLevel(normalizePriorityLevel(block.getPriorityLevel()));
-        return Optional.of(timeBlockRepository.save(block));
+        TimeBlock saved = timeBlockRepository.save(block);
+        reminderService.createDefaultRemindersForBlocks(List.of(saved));
+        return Optional.of(saved);
     }
 
     public Optional<TimeBlock> updateBlock(int blockId, TimeBlock updated) {
