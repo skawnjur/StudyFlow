@@ -141,5 +141,7 @@ export function canFinishEarly(notes) {
 export function formatChecklistRecap(notes) {
   if (!Array.isArray(notes) || notes.length === 0) return ''
   const done = notes.filter((n) => Boolean(n.completed ?? n.isCompleted)).length
-  return done === notes.length ? 'All tasks done ✅' : `${done}/${notes.length} tasks done`
+  if (notes.length === done) {return 'All tasks done ✅'}
+  const word = notes.length === 1 ? 'task' : 'tasks'
+  return `${done}/${notes.length} ${word} done`
 }
