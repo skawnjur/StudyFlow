@@ -134,5 +134,12 @@ export function getProgress(session, now = Date.now()) {
 
 // Returns true when the block has at least 1 checklist item and every item is completed.
 export function canFinishEarly(notes) {
-  return Array.isArray(notes) && notes.length > 0 && notes.every((n) => Boolean(n.completed))
+  return Array.isArray(notes) && notes.length > 0 && notes.every((n) => Boolean(n.completed ?? n.isCompleted))
+}
+
+// Builds a short end-of-block checklist summary for banners and alarms.
+export function formatChecklistRecap(notes) {
+  if (!Array.isArray(notes) || notes.length === 0) return ''
+  const done = notes.filter((n) => Boolean(n.completed ?? n.isCompleted)).length
+  return done === notes.length ? 'All tasks done ✅' : `${done}/${notes.length} tasks done`
 }

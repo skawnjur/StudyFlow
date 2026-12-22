@@ -61,7 +61,13 @@ export default function NotificationToast() {
                     type="button"
                     className="toast-btn-snooze"
                     onClick={() => {
-                      startSession({ blockID: toast.blockId, title: toast.title })
+                      startSession({
+                        blockID: toast.blockId,
+                        title: toast.title,
+                        startTime: toast.startTime,
+                        endTime: toast.endTime,
+                        dayOfWeek: toast.dayOfWeek,
+                      })
                       dismissToast(toast.id)
                     }}
                   >

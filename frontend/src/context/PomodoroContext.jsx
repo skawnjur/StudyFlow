@@ -1,13 +1,53 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import * as notesApi from '../api/notes'
 import { toMinutes } from '../lib/blockUtils'
 import { showLocalNotification } from '../lib/notifications'
-import { PRESETS, createSession, getPreset, getProgress } from '../lib/pomodoro'
+import { PRESETS, createSession, formatChecklistRecap, getPreset, getProgress } from '../lib/pomodoro'
 import { playReminderChime, unlockAudio } from '../lib/soundAlert'
 
 const PomodoroContext = createContext(null)
 
 const SESSION_STORAGE_KEY = 'studyflow.pomodoroSession'
 const PRESET_STORAGE_KEY = 'studyflow.pomodoroPreset'
+
+const DAY_TO_JS_INDEX = {
+  SUN: 0,
+  SUNDAY: 0,
+  MON: 1,
+  MONDAY: 1,
+  TUE: 2,
+  TUES: 2,
+  TUESDAY: 2,
+  WED: 3,
+  WEDS: 3,
+  WEDNESDAY: 3,
+  THU: 4,
+  THUR: 4,
+  THURS: 4,
+  THURSDAY: 4,
+  FRI: 5,
+  FRIDAY: 5,
+  SAT: 6,
+  SATURDAY: 6,
+}
+
+function isBlockDayToday(dayOfWeek, now = new Date()) {
+  if (typeof dayOfWeek !== 'string' || !dayOfWeek.trim()) return true
+  const key = dayOfWeek.trim().toUpperCase()
+  if (!(key in DAY_TO_JS_INDEX)) return true
+
+  return DAY_TO_JS_INDEX[key] === now.getDay()
+}
+
+async function fetchChecklistRecap(blockId) {
+  if (!blockId) return ''
+  try {
+    const notes = await notesApi.listNotes(blockId)
+    return formatChecklistRecap(notes)
+  } catch {
+    return ''
+  }
+}
 
 function readSavedPreset() {
   try {
@@ -49,8 +89,8 @@ function computeBlockDurationAndEnd(block) {
   }
   const now = new Date()
   const nowMin = now.getHours() * 60 + now.getMinutes()
-  // If we're currently inside the block's scheduled window, fit the remaining time and set endsAt.
-  if (nowMin >= startMin && nowMin < endMin) {
+  // If this block is scheduled for today and we're inside its window, fit remaining time and set endsAt.
+  if (isBlockDayToday(block?.dayOfWeek, now) && nowMin >= startMin && nowMin < endMin) {
     const endDate = new Date(
       now.getFullYear(),
       now.getMonth(),
@@ -88,28 +128,56 @@ export function PomodoroProvider({ children }) {
     } catch {
       // Ignore storage errors
     }
+    const ts = Date.now()
     // If a session is currently active, restart its plan cleanly with the newly chosen preset.
     setSession((prev) => {
       if (!prev) return prev
-      const totalMin = prev.plan.reduce((sum, p) => sum + p.minutes, 0)
+      let nextDurationMin
+      if (!prev.blockId && !prev.endsAt) {
+        // Quick session: let createSession use the new preset's full natural cycle.
+        nextDurationMin = null
+      } else if (prev.endsAt) {
+        // In-progress scheduled block: fit the remaining minutes until block end.
+        nextDurationMin = Math.max(1, Math.ceil((prev.endsAt - ts) / 60_000))
+      } else {
+        nextDurationMin = prev.plan.reduce((sum, p) => sum + p.minutes, 0)
+      }
       return createSession(
         { blockID: prev.blockId, title: prev.blockTitle },
         valid,
-        totalMin,
+        nextDurationMin,
         prev.endsAt,
-        Date.now(),
+        ts,
       )
     })
     lastPhaseIndexRef.current = 0
+    setNow(ts)
   }, [])
 
   const notifyPhase = useCallback((title, body) => {
     setBanner({ title, body })
-    playReminderChime({ force: true })
+    playReminderChime()
     if (document.visibilityState !== 'visible') {
       showLocalNotification({ title, body, tag: 'studyflow-pomodoro' })
     }
   }, [])
+
+  const completeSessionWithRecap = useCallback(
+    (completedSession, { title, baseBody }) => {
+      lastPhaseIndexRef.current = null
+      setSession(null)
+      setMinimized(false)
+
+      if (completedSession?.blockId) {
+        fetchChecklistRecap(completedSession.blockId).then((recap) => {
+          notifyPhase(title, recap ? `${baseBody} • ${recap}` : baseBody)
+        })
+      } else {
+        notifyPhase(title, baseBody)
+      }
+    },
+    [notifyPhase],
+  )
 
   // 1-second tick updates `now` and checks for phase transitions, completion, or block-end stop.
   useEffect(() => {
@@ -120,9 +188,10 @@ export function PomodoroProvider({ children }) {
       if (!current || current.pausedAt) return
 
       if (current.endsAt && ts >= current.endsAt) {
-        notifyPhase('🏁 Block time reached', `Pomodoro for "${current.blockTitle}" stopped at block end.`)
-        lastPhaseIndexRef.current = null
-        setSession(null)
+        completeSessionWithRecap(current, {
+          title: '🏁 Block time reached',
+          baseBody: `Pomodoro for "${current.blockTitle}" stopped at block end.`,
+        })
         return
       }
 
@@ -130,9 +199,10 @@ export function PomodoroProvider({ children }) {
       if (!nextProgress) return
 
       if (nextProgress.isFinished) {
-        notifyPhase('🎉 Pomodoro complete!', `Great focus on "${current.blockTitle}".`)
-        lastPhaseIndexRef.current = null
-        setSession(null)
+        completeSessionWithRecap(current, {
+          title: '🎉 Pomodoro complete!',
+          baseBody: `Great focus on "${current.blockTitle}".`,
+        })
         return
       }
 
@@ -149,7 +219,7 @@ export function PomodoroProvider({ children }) {
       setNow(ts)
     }, 1000)
     return () => clearInterval(id)
-  }, [session, notifyPhase])
+  }, [session, notifyPhase, completeSessionWithRecap])
 
   const progress = useMemo(() => (session ? getProgress(session, now) : null), [session, now])
 
@@ -163,12 +233,13 @@ export function PomodoroProvider({ children }) {
   const startSession = useCallback(
     (block) => {
       unlockAudio()
+      const ts = Date.now()
       const { durationMinutes, endsAt } = computeBlockDurationAndEnd(block)
-      const started = createSession(block, presetKey, durationMinutes, endsAt, Date.now())
+      const started = createSession(block, presetKey, durationMinutes, endsAt, ts)
       lastPhaseIndexRef.current = 0
       setSession(started)
       setMinimized(false)
-      setNow(Date.now())
+      setNow(ts)
     },
     [presetKey],
   )
@@ -190,11 +261,21 @@ export function PomodoroProvider({ children }) {
   }, [])
 
   const skipPhase = useCallback(() => {
+    const currentSession = sessionRef.current
+    if (!currentSession) return
     const ts = Date.now()
+    const current = getProgress(currentSession, ts)
+    if (!current || current.isFinished || current.phaseIndex >= currentSession.plan.length - 1) {
+      completeSessionWithRecap(currentSession, {
+        title: '🎉 Pomodoro complete!',
+        baseBody: `Great focus on "${currentSession.blockTitle}".`,
+      })
+      return
+    }
+    // Update ref immediately so manually skipping doesn't trigger a surprise chime on the next tick.
+    lastPhaseIndexRef.current = current.phaseIndex + 1
     setSession((prev) => {
       if (!prev) return prev
-      const current = getProgress(prev, ts)
-      if (!current || current.isFinished) return null
       // Advance by shifting startedAt backwards by the remaining time in the current phase.
       return {
         ...prev,
@@ -202,15 +283,17 @@ export function PomodoroProvider({ children }) {
       }
     })
     setNow(ts)
-  }, [])
+  }, [completeSessionWithRecap])
 
   const stopSession = useCallback(() => {
+    lastPhaseIndexRef.current = null
     setSession(null)
     setMinimized(false)
   }, [])
 
   const finishEarly = useCallback(() => {
     if (!session) return
+    lastPhaseIndexRef.current = null
     notifyPhase('🎉 Finished early!', `All tasks completed for "${session.blockTitle}".`)
     setSession(null)
     setMinimized(false)

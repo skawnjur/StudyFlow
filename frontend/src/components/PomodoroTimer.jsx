@@ -1,23 +1,55 @@
+import { useEffect, useState } from 'react'
 import '../pomodoro.css'
+import * as notesApi from '../api/notes'
 import { usePomodoro } from '../context/PomodoroContext'
-import { useBlockExtras } from '../hooks/useBlockExtras'
 import { PRESETS, canFinishEarly, formatMMSS } from '../lib/pomodoro'
 
 const RING_CIRCUMFERENCE = 2 * Math.PI * 52
 
 function PomodoroChecklist({ blockId, onFinishEarly }) {
-  const { notes, toggleNote, save } = useBlockExtras(blockId)
+  const [notes, setNotes] = useState([])
+
+  useEffect(() => {
+    if (!blockId) return undefined
+    let cancelled = false
+    notesApi
+      .listNotes(blockId)
+      .then((list) => {
+        if (cancelled || !Array.isArray(list)) return
+        setNotes(
+          list.map((x) => ({
+            noteID: x.noteID,
+            content: x.content,
+            completed: Boolean(x.completed ?? x.isCompleted),
+          })),
+        )
+      })
+      .catch(() => {
+        // Ignore transient load error; checklist stays hidden until available
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [blockId])
+
   if (!blockId || notes.length === 0) return null
 
   const doneCount = notes.filter((n) => n.completed).length
   const readyToFinish = canFinishEarly(notes)
 
   async function handleToggle(note) {
-    toggleNote(note.key)
+    const prevCompleted = note.completed
+    const nextCompleted = !prevCompleted
+    setNotes((prev) =>
+      prev.map((n) => (n.noteID === note.noteID ? { ...n, completed: nextCompleted } : n)),
+    )
     try {
-      await save(blockId)
+      await notesApi.toggleNote(note.noteID)
     } catch {
-      // Ignore transient toggle save error; user can retry
+      // Revert optimistic toggle if the backend request failed so UI stays honest.
+      setNotes((prev) =>
+        prev.map((n) => (n.noteID === note.noteID ? { ...n, completed: prevCompleted } : n)),
+      )
     }
   }
 
@@ -31,7 +63,7 @@ function PomodoroChecklist({ blockId, onFinishEarly }) {
       </div>
       <ul>
         {notes.map((n) => (
-          <li key={n.key}>
+          <li key={n.noteID}>
             <label>
               <input type="checkbox" checked={n.completed} onChange={() => handleToggle(n)} />
               <span className={n.completed ? 'done' : ''}>{n.content}</span>
@@ -158,7 +190,7 @@ export default function PomodoroTimer() {
             </button>
           </div>
 
-          <PomodoroChecklist key={session.blockId} blockId={session.blockId} onFinishEarly={finishEarly} />
+          <PomodoroChecklist key={session.blockId ?? 'quick'} blockId={session.blockId} onFinishEarly={finishEarly} />
         </section>
       )}
     </div>

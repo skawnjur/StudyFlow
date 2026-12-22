@@ -1,8 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError } from '../api/client'
 import * as blocksApi from '../api/blocks'
+import * as notesApi from '../api/notes'
 import * as pushApi from '../api/push'
 import { formatTime, toMinutes } from '../lib/blockUtils'
+import { formatChecklistRecap } from '../lib/pomodoro'
 import {
   detectNotificationCapabilities,
   enableNotificationsForUser,
@@ -99,7 +101,7 @@ function formatOffsetLead(offsetMinutes, isEnd = false) {
   return `${prefix} ${offsetMinutes} ${offsetMinutes === 1 ? 'minute' : 'minutes'}`
 }
 
-function buildReminderCopy(block, offsetMinutes, targetMinutes, isEnd = false) {
+function buildReminderCopy(block, offsetMinutes, targetMinutes, isEnd = false, recap = '') {
   const courseCode = (block.courseCode || '').trim()
   const blockTitle = (block.title || '').trim()
 
@@ -126,7 +128,9 @@ function buildReminderCopy(block, offsetMinutes, targetMinutes, isEnd = false) {
       ? `${lead} at ${timeStr}`
       : `${lead} at ${timeStr} • ${room}`
 
-  return { title, body }
+  const finalBody = recap ? `${body} • ${recap}` : body
+
+  return { title, body: finalBody }
 }
 
 function extractMinutesFromIso(isoString) {
@@ -258,6 +262,9 @@ export function NotificationProvider({ children }) {
       reminderId = null,
       blockType = null,
       anchor = 'START',
+      startTime = null,
+      endTime = null,
+      dayOfWeek = null,
       sticky = false,
       snoozeCount = 0,
     }) => {
@@ -271,6 +278,9 @@ export function NotificationProvider({ children }) {
         reminderId,
         blockType,
         anchor,
+        startTime,
+        endTime,
+        dayOfWeek,
         sticky: Boolean(sticky),
         snoozeCount,
       }
@@ -322,6 +332,9 @@ export function NotificationProvider({ children }) {
           reminderId: target.reminderId,
           blockType: target.blockType,
           anchor: target.anchor,
+          startTime: target.startTime ?? null,
+          endTime: target.endTime ?? null,
+          dayOfWeek: target.dayOfWeek ?? null,
           sticky: true,
           snoozeCount: nextCount,
         })
@@ -568,7 +581,18 @@ export function NotificationProvider({ children }) {
 
             if (!markSeen(dedupeKey)) break
 
-            const { title, body } = buildReminderCopy(block, reminder.offsetMinutes, targetMin, isEnd)
+            let recap = ''
+            if (isEnd && reminder.offsetMinutes === 0 && block.blockID != null) {
+              try {
+                const blockNotes = await notesApi.listNotes(block.blockID)
+                recap = formatChecklistRecap(blockNotes)
+              } catch {
+                // Never block an end alarm if fetching checklist notes fails.
+              }
+              if (cancelled) return
+            }
+
+            const { title, body } = buildReminderCopy(block, reminder.offsetMinutes, targetMin, isEnd, recap)
             const tag =
               reminder.reminderID != null
                 ? `studyflow-reminder-${reminder.reminderID}-${occDateStr}`
@@ -582,6 +606,9 @@ export function NotificationProvider({ children }) {
               reminderId: reminder.reminderID,
               blockType: block.blockType ?? null,
               anchor: isEnd ? 'END' : 'START',
+              startTime: block.startTime ?? null,
+              endTime: block.endTime ?? null,
+              dayOfWeek: block.dayOfWeek ?? null,
               offsetMinutes: reminder.offsetMinutes,
             })
 
