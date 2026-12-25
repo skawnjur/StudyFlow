@@ -8,14 +8,17 @@ import {
   START_HOUR,
   SWATCHES,
   TYPES,
+  blockDuration,
   minutesToInput,
   safeColor,
   toInputTime,
+  toMinutes,
   typeInfo,
 } from '../lib/blockUtils'
 
 const MIN_TIME = minutesToInput(START_HOUR * 60) // "07:00"
 const MAX_TIME = minutesToInput(END_HOUR * 60) // "21:00"
+const MAX_OVERNIGHT_MINUTES = 12 * 60 // guard against accidental reversed daytime times
 
 // Add / edit / delete one time block.
 //   block    -> the block being edited, or null to add a new one
@@ -63,6 +66,9 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
     if (!start || !end) return setError('Please set a start and end time.')
     if (end === start) return setError('End time must be different from start time.')
     if (isClass && end < start) return setError('End time must be after the start time.')
+    if (!isClass && end < start && blockDuration(toMinutes(start), toMinutes(end)) > MAX_OVERNIGHT_MINUTES) {
+      return setError('Overnight blocks cannot exceed 12 hours. Did you swap start and end time?')
+    }
     if (isClass && (start < MIN_TIME || end > MAX_TIME)) {
       return setError('Class times must be between 7:00 AM and 9:00 PM.')
     }
@@ -209,7 +215,11 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
 
         {!isClass && start && end && end < start && (
           <p className="muted" style={{ marginTop: '-6px', fontSize: '0.85rem' }}>
-            Crosses midnight — ends the next day.
+            {end === '00:00'
+              ? 'Ends at midnight (12:00 AM).'
+              : blockDuration(toMinutes(start), toMinutes(end)) > MAX_OVERNIGHT_MINUTES
+                ? 'Overnight blocks cannot exceed 12 hours — check if start and end are swapped.'
+                : 'Crosses midnight — ends the next day.'}
           </p>
         )}
 

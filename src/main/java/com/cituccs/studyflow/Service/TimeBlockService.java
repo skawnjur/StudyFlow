@@ -96,6 +96,8 @@ public class TimeBlockService {
         return true;
     }
 
+    private static final int MAX_OVERNIGHT_SECONDS = 12 * 60 * 60;
+
     private void validateTimeRange(LocalTime startTime, LocalTime endTime, String blockType) {
         if (startTime == null || endTime == null) {
             throw new IllegalArgumentException("Both startTime and endTime are required.");
@@ -105,6 +107,12 @@ public class TimeBlockService {
         }
         if ("CLASS".equalsIgnoreCase(blockType) && !startTime.isBefore(endTime)) {
             throw new IllegalArgumentException("endTime must be after startTime.");
+        }
+        if (endTime.isBefore(startTime)) {
+            int overnightSeconds = endTime.toSecondOfDay() + 24 * 60 * 60 - startTime.toSecondOfDay();
+            if (overnightSeconds > MAX_OVERNIGHT_SECONDS) {
+                throw new IllegalArgumentException("Overnight blocks cannot exceed 12 hours.");
+            }
         }
     }
 
