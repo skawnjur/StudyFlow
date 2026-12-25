@@ -37,11 +37,11 @@ public class ScheduleController {
                 .orElse(ResponseEntity.notFound().build());
     }
 
-    @DeleteMapping("/schedules/{scheduleId}")
-    public ResponseEntity<Void> deleteSchedule(@PathVariable int scheduleId) {
-        if (!scheduleService.deleteSchedule(scheduleId)) {
-            return ResponseEntity.notFound().build();
+        @DeleteMapping("/schedules/{scheduleId}")
+        public ResponseEntity<Void> deleteSchedule(@PathVariable int scheduleId) {
+            if (!scheduleService.deleteSchedule(scheduleId)) {
+                return ResponseEntity.notFound().build();
+            }
+            return ResponseEntity.noContent().build();
         }
-        return ResponseEntity.noContent().build();
     }
-}

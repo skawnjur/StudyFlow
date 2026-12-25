@@ -63,6 +63,19 @@ export function formatTime(min) {
   return `${h12}:${pad(m)} ${h < 12 ? 'AM' : 'PM'}`
 }
 
+// Duration in minutes, supporting overnight ranges (e.g. 23:00 -> 01:00 = 120 min)
+export function blockDuration(startMin, endMin) {
+  if (Number.isNaN(startMin) || Number.isNaN(endMin) || startMin === endMin) return 0
+  return endMin > startMin ? endMin - startMin : endMin + 24 * 60 - startMin
+}
+
+// Formats "11:00 PM - 1:00 AM (+1d)" when crossing midnight (00:00 stays "12:00 AM")
+export function formatTimeRange(startMin, endMin) {
+  if (Number.isNaN(startMin) || Number.isNaN(endMin)) return ''
+  const overnight = endMin < startMin && endMin > 0
+  return `${formatTime(startMin)} - ${formatTime(endMin)}${overnight ? ' (+1d)' : ''}`
+}
+
 export function hourLabel(h) {
   const h12 = h % 12 === 0 ? 12 : h % 12
   return `${h12} ${h < 12 ? 'AM' : 'PM'}`
@@ -105,8 +118,10 @@ export function isQuickBlock(block) {
   if (block.blockType === 'CLASS') return false
   const s = toMinutes(block.startTime)
   const e = toMinutes(block.endTime)
-  if (Number.isNaN(s) || Number.isNaN(e) || e <= s) return false
-  return e - s <= QUICK_MAX_MINUTES || s < START_HOUR * 60 || e > END_HOUR * 60
+  const duration = blockDuration(s, e)
+  if (duration <= 0) return false
+  const crossesMidnight = e < s
+  return crossesMidnight || duration <= QUICK_MAX_MINUTES || s < START_HOUR * 60 || e > END_HOUR * 60
 }
 
 export function splitQuickBlocks(blocks) {

@@ -9,7 +9,7 @@ export function listBlocks(scheduleId) {
 //                           startTime "HH:mm:ss", endTime, roomLocation, priorityLevel, colorHex, verified }
 export function createBlock(block) {
   return request('/api/blocks', { method: 'POST', body: block })
-}
+} 
 
 // PUT /api/blocks/{blockId}  (backend ignores null fields, so we always send "" instead of null to clear a text field)
 export function updateBlock(blockId, block) {

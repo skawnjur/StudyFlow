@@ -8,8 +8,10 @@ import {
   MIN_BLOCK_PX,
   START_HOUR,
   TYPES,
+  blockDuration,
   currentWeek,
   formatTime,
+  formatTimeRange,
   gridBounds,
   hourLabel,
   layoutDay,
@@ -231,7 +233,7 @@ export default function WeeklyGrid({ scheduleId }) {
                   {byDayAll[d.key].map((block) => {
                     const s = toMinutes(block.startTime)
                     const e = toMinutes(block.endTime)
-                    const timeLabel = !Number.isNaN(s) && !Number.isNaN(e) ? `${formatTime(s)} - ${formatTime(e)}` : ''
+                    const timeLabel = formatTimeRange(s, e)
                     const room = roomText(block)
                     const tInfo = typeInfo(block.blockType)
                     return (
@@ -286,11 +288,12 @@ export default function WeeklyGrid({ scheduleId }) {
                       {quickByDay[d.key].map((block) => {
                         const s = toMinutes(block.startTime)
                         const e = toMinutes(block.endTime)
+                        const duration = blockDuration(s, e)
                         const timeLabel =
-                          !Number.isNaN(s) && !Number.isNaN(e)
-                            ? e - s <= 15
+                          duration > 0
+                            ? duration <= 15
                               ? formatTime(s)
-                              : `${formatTime(s)} - ${formatTime(e)}`
+                              : formatTimeRange(s, e)
                             : ''
                         const tip = [block.courseCode, block.title, block.roomLocation, timeLabel].filter(Boolean).join(' \u00b7 ')
                         return (
