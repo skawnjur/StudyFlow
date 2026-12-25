@@ -1,10 +1,10 @@
 import { useMemo } from 'react'
-import { REALISTIC_STUDY_RATIO, computeWeeklyCapacity, formatHours } from '../lib/blockUtils'
+import { computeWeeklyCapacity, formatHours } from '../lib/blockUtils'
 
 const STATUS_META = {
   underplanned: {
     label: 'Needs Study',
-    hint: 'Below your recommended study target — add study blocks on your open days.',
+    hint: 'Add study blocks on your open days.',
   },
   healthy: {
     label: 'Healthy',
@@ -12,15 +12,15 @@ const STATUS_META = {
   },
   tight: {
     label: 'Tight',
-    hint: 'Near your realistic limit — protect your breaks.',
+    hint: 'Near your weekly limit. Protect your breaks.',
   },
   overloaded: {
     label: 'Overloaded',
-    hint: 'Over realistic capacity — consider trimming or moving study blocks.',
+    hint: 'Over your safe limit. Trim or move a study block.',
   },
 }
 
-// Displays live weekly study workload vs. recommended target and realistic free waking capacity.
+// Displays live weekly study hours vs. recommended goal and safe weekly max.
 // Expects the FULL week's blocks array (not a category-filtered subset).
 export default function CapacityMeter({ blocks }) {
   const capacity = useMemo(() => computeWeeklyCapacity(blocks), [blocks])
@@ -38,23 +38,26 @@ export default function CapacityMeter({ blocks }) {
   } = capacity
   const meta = STATUS_META[status] ?? STATUS_META.healthy
   const barWidth = Math.min(100, percent)
-  const capPct = Math.round(REALISTIC_STUDY_RATIO * 100)
   const hasTarget = recommendedStudyMinutes > 0
   const targetPct =
     hasTarget && realisticCapacityMinutes > 0
       ? Math.min(100, Math.round((recommendedStudyMinutes / realisticCapacityMinutes) * 100))
       : null
   const maxDayFree = dailyFree.reduce((max, d) => Math.max(max, d.freeMinutes), 0)
+  const mostFreeDays =
+    maxDayFree > 0 ? dailyFree.filter((d) => d.freeMinutes === maxDayFree).map((d) => d.label) : []
 
-  let summaryText
-  if (deltaMinutes < 0) {
-    summaryText = `${percent}% · ${formatHours(Math.abs(deltaMinutes))} over limit`
-  } else if (studyGapMinutes > 0) {
-    summaryText = `Need ${formatHours(studyGapMinutes)} more · ${formatHours(deltaMinutes)} cap left`
+  let statusText
+  if (status === 'overloaded') {
+    statusText = `${formatHours(Math.abs(deltaMinutes))} over`
+  } else if (status === 'tight') {
+    statusText = `${formatHours(deltaMinutes)} left`
+  } else if (hasTarget && studyGapMinutes > 0) {
+    statusText = `${formatHours(studyGapMinutes)} left`
   } else if (hasTarget) {
-    summaryText = `Target met · ${formatHours(deltaMinutes)} cap left`
+    statusText = 'Goal met'
   } else {
-    summaryText = `${percent}% · ${formatHours(deltaMinutes)} left`
+    statusText = `${formatHours(deltaMinutes)} left`
   }
 
   return (
@@ -65,15 +68,8 @@ export default function CapacityMeter({ blocks }) {
           <span className={`capacity-badge is-${status}`}>{meta.label}</span>
         </div>
         <div className="capacity-metrics">
-          Planned Study: <strong>{formatHours(studyMinutes)}</strong>
-          {hasTarget && (
-            <>
-              {' '}
-              / Target: <strong>{formatHours(recommendedStudyMinutes)}</strong>
-            </>
-          )}{' '}
-          / Realistic Cap: <strong>{formatHours(realisticCapacityMinutes)}</strong>{' '}
-          <span className="capacity-pct">({summaryText})</span>
+          <strong>{formatHours(studyMinutes)} done</strong> &middot;{' '}
+          <span className="capacity-pct">{statusText}</span>
         </div>
       </div>
 
@@ -90,36 +86,27 @@ export default function CapacityMeter({ blocks }) {
           <div
             className="capacity-target"
             style={{ left: `${targetPct}%` }}
-            title={`Recommended study target: ${formatHours(recommendedStudyMinutes)}`}
+            title={`Recommended study goal: ${formatHours(recommendedStudyMinutes)}`}
           />
         )}
       </div>
 
-      {dailyFree.length > 0 && (
-        <div className="capacity-days" aria-label="Open waking hours by day">
-          <span className="capacity-days-label">Open by day:</span>
+      {mostFreeDays.length > 0 && (
+        <div className="capacity-days" aria-label="Most free days">
+          <span className="capacity-days-label">Most free:</span>
           <div className="capacity-day-list">
-            {dailyFree.map((d) => {
-              const isBest = maxDayFree > 0 && d.freeMinutes === maxDayFree
-              const isBusy = !isBest && d.freeMinutes <= 120
-              return (
-                <span
-                  key={d.key}
-                  className={`capacity-day-pill${isBest ? ' is-best' : ''}${isBusy ? ' is-busy' : ''}`}
-                  title={`${d.label}: ${formatHours(d.freeMinutes)} open`}
-                >
-                  {d.label} <b>{formatHours(d.freeMinutes)}</b>
-                </span>
-              )
-            })}
+            {mostFreeDays.map((day) => (
+              <span key={day} className="capacity-day-pill is-best">
+                <b>{day}</b>
+              </span>
+            ))}
           </div>
         </div>
       )}
 
       <div className="capacity-foot">
         <span>
-          Fixed (Class &amp; Personal): {formatHours(fixedMinutes)} &middot; Free: {formatHours(freeMinutes)} &middot;{' '}
-          {capPct}% study cap
+          Busy: {formatHours(fixedMinutes)} &middot; Free: {formatHours(freeMinutes)}
         </span>
         <span className="capacity-hint">{meta.hint}</span>
       </div>

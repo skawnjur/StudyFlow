@@ -224,15 +224,17 @@ export function mergeIntervals(intervals) {
   return merged
 }
 
-// Formats minutes into a compact hour string (e.g. 0 -> "0h", 90 -> "1.5h", 120 -> "2h").
+// Formats minutes into a whole-hour string (e.g. 0 -> "0h", 65 -> "1h", 90 -> "2h").
 export function formatHours(minutes) {
-  const rounded = Math.round((minutes / 60) * 10) / 10
+  const rounded = Math.round(minutes / 60)
   return `${rounded}h`
 }
 
 // Computes weekly fixed, free, realistic study capacity, and overload status across MON-SUN.
+const MINUTES_PER_DAY = 24 * 60
+
 export function computeWeeklyCapacity(blocks = []) {
-  const dayKeys = new Set(DAYS.map((d) => d.key))
+  const dayIndexByKey = new Map(DAYS.map((d, i) => [d.key, i]))
   const fixedByDay = Object.fromEntries(DAYS.map((d) => [d.key, []]))
   const studyByDay = Object.fromEntries(DAYS.map((d) => [d.key, []]))
 
@@ -240,18 +242,25 @@ export function computeWeeklyCapacity(blocks = []) {
 
   for (const block of blocks) {
     const dayKey = typeof block?.dayOfWeek === 'string' ? block.dayOfWeek.trim().toUpperCase() : ''
-    if (!dayKeys.has(dayKey)) continue
+    if (!dayIndexByKey.has(dayKey)) continue
     const start = toMinutes(block.startTime)
     const end = toMinutes(block.endTime)
-    if (Number.isNaN(start) || Number.isNaN(end) || end <= start) continue
+    if (Number.isNaN(start) || Number.isNaN(end) || end === start) continue
 
     const type = normalizeBlockType(block.blockType)
-    if (type === 'STUDY') {
-      studyByDay[dayKey].push({ start, end })
+    if (type === 'CLASS' && end < start) continue
+
+    const bucket = type === 'STUDY' ? studyByDay : fixedByDay
+    if (end > start) {
+      bucket[dayKey].push({ start, end })
     } else {
-      fixedByDay[dayKey].push({ start, end })
-     
-    } 
+      // Overnight block (e.g. MON 23:00 -> 01:00): split at midnight so both days stay accurate.
+      bucket[dayKey].push({ start, end: MINUTES_PER_DAY })
+      if (end > 0) {
+        const nextDayKey = DAYS[(dayIndexByKey.get(dayKey) + 1) % DAYS.length].key
+        bucket[nextDayKey].push({ start: 0, end })
+      }
+    }
 
     if (type === 'CLASS') {
       rawRecommendedMinutes += (end - start) * getStudyMultiplier(block.priorityLevel)
