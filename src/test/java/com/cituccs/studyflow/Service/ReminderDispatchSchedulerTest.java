@@ -375,6 +375,79 @@ class ReminderDispatchSchedulerTest {
         verify(reminderRepository, never()).findActiveScheduleReminders();
     }
 
+    @Test
+    void dispatchesEndAnchorAtBlockEndWithFinishedCopy() {
+        // MON 2026-06-15 09:00-10:00 -> 0m END triggers at MON 10:00 Asia/Manila
+        Instant now = ZonedDateTime.of(2026, 6, 15, 10, 1, 0, 0, MANILA).toInstant();
+        Reminder reminder = createReminder(91, 901, 0, false, null, null);
+        reminder.setAnchor("END");
+        TimeBlock block = createBlock(901, 1, "MON", LocalTime.of(9, 0), "CS101", "Algorithms", "NGE 201");
+        block.setBlockType("STUDY");
+        PushSubscription sub = createSubscription(9, 11, "https://push.example.com/sub/91", "Asia/Manila");
+
+        when(reminderRepository.findActiveScheduleReminders())
+                .thenReturn(List.of(new ActiveReminderCandidate(reminder, block, 11, true)));
+        when(pushSubscriptionRepository.findByUserIDInOrderByUpdatedAtDesc(Set.of(11)))
+                .thenReturn(List.of(sub));
+        when(reminderRepository.claimOccurrence(eq(91), eq(LocalDate.of(2026, 6, 15)), any(LocalDateTime.class)))
+                .thenReturn(1);
+        when(webPushService.sendToSubscriptions(eq(List.of(sub)), any(PushNotificationPayload.class)))
+                .thenReturn(new PushDeliverySummary(1, 1, 0, 0, true));
+
+        ReminderDispatchScheduler scheduler = new ReminderDispatchScheduler(
+                reminderRepository, pushSubscriptionRepository, webPushService, true, Clock.fixed(now, ZoneId.of("UTC"))
+        );
+
+        ReminderDispatchScheduler.DispatchReport report = scheduler.dispatchDueReminders();
+        assertEquals(1, report.dispatched());
+
+        ArgumentCaptor<PushNotificationPayload> cap = ArgumentCaptor.forClass(PushNotificationPayload.class);
+        verify(webPushService).sendToSubscriptions(eq(List.of(sub)), cap.capture());
+        assertEquals("END", cap.getValue().getAnchor());
+        assertEquals("STUDY", cap.getValue().getBlockType());
+        assertEquals("Finished at 10:00 AM • NGE 201", cap.getValue().getBody());
+    }
+
+    @Test
+    void overnightBlockEndReminderDispatchesOnNextDayNotStartDay() {
+        // MON 23:00 -> 01:00 ends on TUE 2026-06-16 01:00 Asia/Manila
+        TimeBlock overnight = createBlock(902, 1, "MON", LocalTime.of(23, 0), "", "Late Study", "");
+        overnight.setEndTime(LocalTime.of(1, 0));
+        overnight.setBlockType("STUDY");
+        PushSubscription sub = createSubscription(9, 11, "https://push.example.com/sub/92", "Asia/Manila");
+
+        // Must NOT fire on MON 01:01 AM (22h before start)
+        Instant mon1am = ZonedDateTime.of(2026, 6, 15, 1, 1, 0, 0, MANILA).toInstant();
+        Reminder rEarly = createReminder(92, 902, 0, false, null, null);
+        rEarly.setAnchor("END");
+        when(reminderRepository.findActiveScheduleReminders())
+                .thenReturn(List.of(new ActiveReminderCandidate(rEarly, overnight, 11, true)));
+        when(pushSubscriptionRepository.findByUserIDInOrderByUpdatedAtDesc(Set.of(11)))
+                .thenReturn(List.of(sub));
+
+        ReminderDispatchScheduler earlyScheduler = new ReminderDispatchScheduler(
+                reminderRepository, pushSubscriptionRepository, webPushService, true, Clock.fixed(mon1am, ZoneId.of("UTC"))
+        );
+        assertEquals(0, earlyScheduler.dispatchDueReminders().dispatched());
+        verify(reminderRepository, never()).claimOccurrence(eq(92), any(LocalDate.class), any(LocalDateTime.class));
+
+        // MUST fire on TUE 01:01 AM
+        Instant tue1am = ZonedDateTime.of(2026, 6, 16, 1, 1, 0, 0, MANILA).toInstant();
+        Reminder rDue = createReminder(93, 902, 0, false, null, null);
+        rDue.setAnchor("END");
+        when(reminderRepository.findActiveScheduleReminders())
+                .thenReturn(List.of(new ActiveReminderCandidate(rDue, overnight, 11, true)));
+        when(reminderRepository.claimOccurrence(eq(93), eq(LocalDate.of(2026, 6, 15)), any(LocalDateTime.class)))
+                .thenReturn(1);
+        when(webPushService.sendToSubscriptions(eq(List.of(sub)), any(PushNotificationPayload.class)))
+                .thenReturn(new PushDeliverySummary(1, 1, 0, 0, true));
+
+        ReminderDispatchScheduler dueScheduler = new ReminderDispatchScheduler(
+                reminderRepository, pushSubscriptionRepository, webPushService, true, Clock.fixed(tue1am, ZoneId.of("UTC"))
+        );
+        assertEquals(1, dueScheduler.dispatchDueReminders().dispatched());
+    }
+
     private Reminder createReminder(int id, int blockId, int offsetMinutes, boolean sent,
                                     LocalDate lastDate, LocalDateTime lastAt) {
         Reminder r = new Reminder();

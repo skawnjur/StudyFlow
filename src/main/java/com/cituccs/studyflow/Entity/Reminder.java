@@ -1,5 +1,6 @@
 package com.cituccs.studyflow.Entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -21,6 +22,9 @@ public class Reminder {
     private int offsetMinutes;
     @Column(length = 10)
     private String anchor = ANCHOR_START;
+    @Transient
+    @JsonIgnore
+    private boolean anchorProvided = false;
     private boolean isSent;
     private LocalDate lastTriggeredForDate;
     private LocalDateTime lastTriggeredAt;
@@ -81,8 +85,15 @@ public class Reminder {
 
     public void setAnchor(String anchor) {
         this.anchor = normalizeAnchor(anchor);
+        this.anchorProvided = (anchor != null && !anchor.isBlank());
     }
 
+    @JsonIgnore
+    public boolean hasExplicitAnchor() {
+        return anchorProvided;
+    }
+
+    @JsonIgnore
     public boolean isEndAnchor() {
         return ANCHOR_END.equals(normalizeAnchor(this.anchor));
     }

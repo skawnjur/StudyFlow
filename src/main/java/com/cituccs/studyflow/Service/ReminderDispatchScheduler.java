@@ -136,28 +136,31 @@ public class ReminderDispatchScheduler {
                 continue;
             }
 
-            // TODO(you) — Step 1: Pick the target LocalTime based on reminder.isEndAnchor().
-            // Right now it always uses block.getStartTime().
-            // Update this so END-anchored reminders use block.getEndTime() (and skip if null).
             DayOfWeek blockDay = parseDayOfWeek(block.getDayOfWeek());
-            LocalTime targetTime = reminder.isEndAnchor() ? block.getEndTime() :
-            block.getStartTime();
+            LocalTime targetTime = reminder.isEndAnchor() ? block.getEndTime() : block.getStartTime();
             if (blockDay == null || targetTime == null || reminder.getOffsetMinutes() < 0) {
                 skipped++;
                 continue;
             }
 
+            // Overnight blocks (e.g. MON 23:00 -> 01:00) end on the next calendar day.
+            boolean isOvernightEnd = reminder.isEndAnchor()
+                    && block.getStartTime() != null
+                    && targetTime.isBefore(block.getStartTime());
+
             ZoneId userZone = WebPushService.resolveZoneFromSubscriptions(userSubscriptions);
             LocalDate todayInUserZone = nowInstant.atZone(userZone).toLocalDate();
 
             boolean matchedDueOccurrence = false;
-            for (int dayOffset = 0; dayOffset <= 2; dayOffset++) {
+            int minDayOffset = isOvernightEnd ? -1 : 0;
+            for (int dayOffset = minDayOffset; dayOffset <= 2; dayOffset++) {
                 LocalDate occurrenceDate = todayInUserZone.plusDays(dayOffset);
                 if (occurrenceDate.getDayOfWeek() != blockDay) {
                     continue;
                 }
 
-                ZonedDateTime startsAt = ZonedDateTime.of(occurrenceDate, targetTime, userZone);
+                LocalDate targetDate = isOvernightEnd ? occurrenceDate.plusDays(1) : occurrenceDate;
+                ZonedDateTime startsAt = ZonedDateTime.of(targetDate, targetTime, userZone);
                 ZonedDateTime triggerAt = startsAt.minusMinutes(reminder.getOffsetMinutes());
                 Instant triggerInstant = triggerAt.toInstant();
                 Instant windowEnd = triggerInstant.plus(GRACE_WINDOW);
@@ -240,11 +243,6 @@ public class ReminderDispatchScheduler {
             title = "Upcoming StudyFlow Block";
         }
 
-        // TODO(you) — Step 2: Update leadText & body for END-anchored reminders!
-        // Hint: pass reminder.isEndAnchor() into formatOffsetLead(...) so:
-        //   - START + 0 min -> "Starting now"
-        //   - END   + 0 min -> "Finished" (or "Block finished")
-        //   - END   + N min -> "Ends in N minutes"
         String leadText = formatOffsetLead(reminder.getOffsetMinutes(), reminder.isEndAnchor());
         String formattedTime = startsAt.format(DISPLAY_TIME_FORMAT);
         String room = block.getRoomLocation() != null ? block.getRoomLocation().trim() : "";

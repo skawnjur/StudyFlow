@@ -516,13 +516,16 @@ export function NotificationProvider({ children }) {
 
           const isEnd = (reminder.anchor || 'START').trim().toUpperCase() === 'END'
           const targetDay = parseDayIndex(block.dayOfWeek)
+          const startMin = toMinutes(block.startTime)
           const targetMin = toMinutes(isEnd ? block.endTime : block.startTime)
           if (targetDay === null || Number.isNaN(targetMin)) continue
+          const isOvernightEnd = isEnd && !Number.isNaN(startMin) && targetMin < startMin
 
           const lastTriggeredDate = normalizeDateString(reminder.lastTriggeredForDate)
 
-          // Match backend recurrence lookahead (today, +1 day, +2 days) for offsets up to 1440m+.
-          for (let dayOffset = 0; dayOffset <= 2; dayOffset += 1) {
+          // Match backend recurrence lookahead (plus -1 day when an overnight block's END lands on the next day).
+          const minDayOffset = isOvernightEnd ? -1 : 0
+          for (let dayOffset = minDayOffset; dayOffset <= 2; dayOffset += 1) {
             const occDate = new Date(
               now.getFullYear(),
               now.getMonth(),
@@ -531,10 +534,13 @@ export function NotificationProvider({ children }) {
             if (occDate.getDay() !== targetDay) continue
 
             const occDateStr = formatLocalDate(occDate)
+            const targetDate = isOvernightEnd
+              ? new Date(occDate.getFullYear(), occDate.getMonth(), occDate.getDate() + 1)
+              : occDate
             const startsAt = new Date(
-              occDate.getFullYear(),
-              occDate.getMonth(),
-              occDate.getDate(),
+              targetDate.getFullYear(),
+              targetDate.getMonth(),
+              targetDate.getDate(),
               Math.floor(targetMin / 60),
               targetMin % 60,
               0,

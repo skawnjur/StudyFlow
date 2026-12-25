@@ -300,4 +300,29 @@ class ReminderServiceTest {
         verify(spyReminderService, times(1)).createDefaultRemindersForBlocks(List.of(created.get()));
         verify(reminderRepository, times(1)).saveAll(anyList());
     }
+
+    @Test
+    void updateReminderPreservesEndAnchorWhenAnchorIsOmitted() {
+        Reminder existing = new Reminder();
+        existing.setReminderID(88);
+        existing.setBlockID(10);
+        existing.setOffsetMinutes(10);
+        existing.setAnchor("END");
+        existing.setSent(true);
+        existing.setLastTriggeredForDate(LocalDate.of(2026, 6, 15));
+
+        Reminder offsetOnly = new Reminder();
+        offsetOnly.setOffsetMinutes(15);
+
+        when(reminderRepository.findById(88)).thenReturn(Optional.of(existing));
+        when(reminderRepository.save(any(Reminder.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Optional<Reminder> saved = reminderService.updateReminder(88, offsetOnly);
+
+        assertTrue(saved.isPresent());
+        assertEquals(15, saved.get().getOffsetMinutes());
+        assertEquals("END", saved.get().getAnchor());
+        assertFalse(saved.get().isSent());
+        assertNull(saved.get().getLastTriggeredForDate());
+    }
 }

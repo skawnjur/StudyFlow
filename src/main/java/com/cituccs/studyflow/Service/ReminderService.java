@@ -64,7 +64,9 @@ public class ReminderService {
     public Optional<Reminder> updateReminder(int reminderId, Reminder updated) {
         return reminderRepository.findById(reminderId).map(existing -> {
             String existingAnchor = Reminder.normalizeAnchor(existing.getAnchor());
-            String nextAnchor = Reminder.normalizeAnchor(updated.getAnchor());
+            String nextAnchor = updated.hasExplicitAnchor()
+                    ? Reminder.normalizeAnchor(updated.getAnchor())
+                    : existingAnchor;
             boolean changed = existing.getOffsetMinutes() != updated.getOffsetMinutes()
                     || !existingAnchor.equals(nextAnchor);
             if (changed) {
