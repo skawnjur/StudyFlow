@@ -1,0 +1,140 @@
+# StudyFlow Architecture
+
+Reference snapshot of StudyFlow's current architecture, verified directly from the codebase. Read this document before planning or implementing any new feature, refactor, or schema change.
+
+## 1. System Overview & Tech Stack
+
+- **Frontend (`frontend/`):** React `19.3.1`, Vite `8.4.0`, installable PWA (`frontend/public/manifest.webmanifest`, `frontend/public/sw.js`), plain CSS stylesheets (`App.css`, `index.css`, `grid.css`, `import.css`, `extras.css`, `notifications.css`, `alarm.css`, `pomodoro.css`). **No `react-router-dom`.**
+- **Backend (`src/`):** Spring Boot `4.2.0`, Java `27`, Maven (`pom.xml`), Spring Web MVC, Spring Data JPA, MySQL (`mysql-connector-j`), `nl.martijndwars:web-push` `5.1.2`.
+- **API Routing:**
+  - Development: Vite proxies `/api` to `http://localhost:8080` (`frontend/vite.config.js`).
+  - Production: `frontend/src/api/client.js` prefixes requests with `VITE_API_URL`.
+- **External Integrations:**
+  - **Gemini REST API** (`GeminiOcrService`): configured via `AI_PROVIDER=gemini|mock`, `GEMINI_API_KEY`, and `GEMINI_MODEL` (default `gemini-3.5-flash-lite`).
+  - **Web Push / VAPID** (`WebPushService`): configured via `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT`.
+
+```mermaid
+flowchart LR
+  UI["React 19 + Vite PWA<br/>(frontend/)"] -->|"/api (Vite proxy or VITE_API_URL)"| API["Spring Boot 4.2 REST API<br/>(Controllers -> Services)"]
+  API --> DB[("MySQL<br/>(JPA / Hibernate)")]
+  API --> GEM["Gemini REST API<br/>(Schedule OCR)"]
+  API --> PUSH["Web Push / VAPID<br/>(Browser Push Services)"]
+  PUSH --> SW["Service Worker<br/>(public/sw.js)"]
+  SW --> UI
+```
+
+## 2. Database Schema & Entity Relationships
+
+Hibernate manages schema updates with `spring.jpa.hibernate.ddl-auto=update`.
+
+| Entity / Table | Primary Key | Key Columns | Notes |
+| :--- | :--- | :--- | :--- |
+| `User` (`user`) | `userID` | `email` (unique), `passwordHash` (`WRITE_ONLY`), `fullName` | `@OneToMany schedules` (cascade all, orphan removal) |
+| `Schedule` (`schedule`) | `scheduleID` | `user_id` (FK), `title`, `isActive`, `createdAt` | Only one schedule is active per user at a time |
+| `TimeBlock` (`time_block`) | `blockID` | `schedule_id` (plain `int`), `blockType`, `courseCode`, `title`, `dayOfWeek` (`MON`–`SUN`), `startTime`, `endTime`, `roomLocation`, `priorityLevel` (`HIGH`/`MED`/`LOW`/`NONE`), `colorHex`, `isVerified` | **Recurring weekly template** — no calendar dates, no block-level completion flag, no session history table |
+| `BlockNote` (`block_note`) | `noteID` | `block_id` (plain `int`), `content`, `isCompleted` | Per-block checklist items |
+| `Reminder` (`reminder`) | `reminderID` | `block_id` (plain `int`), `offsetMinutes`, `anchor` (`START`/`END`), `isSent`, `lastTriggeredForDate`, `lastTriggeredAt` | Tracks last sent occurrence date to prevent duplicate pushes |
+| `SubmittedSchedule` (`submitted_schedule`) | `submissionID` | `schedule_id` (plain `int`), `inputFormat`, `filePathOrText` (`TEXT`), `rawAiJson` (`MEDIUMTEXT`), `parsingStatus`, `errorMessage`, `submittedAt`, `@Transient parsedBlocks` | Stores OCR import history; `parsedBlocks` is repopulated from `rawAiJson` |
+| `PushSubscription` (`push_subscription`) | `subscriptionID` | `user_id` (plain `int`), `endpoint`, `endpoint_hash` (SHA-256 unique), `p256dh`, `auth`, `timezone`, `user_agent`, `created_at`, `updated_at` | Indexed on `user_id`; `endpoint_hash` keeps uniqueness within MySQL key limits |
+
+> **Cascade Deletes:** Because child entities store plain `int` foreign IDs (`schedule_id`, `block_id`) instead of JPA `@ManyToOne` mappings, `ScheduleService.deleteSchedule()` and `TimeBlockService.deleteBlock()` manually cascade-delete child rows inside `@Transactional` methods.
+
+## 3. Backend Architecture & Endpoints
+
+Package root: `com.cituccs.studyflow` (`Controller/`, `Service/`, `Repository/`, `Entity/`, `DTO/`).
+
+### REST API Map
+
+| Controller | Method & Path | Purpose |
+| :--- | :--- | :--- |
+| `HealthController` | `GET /`, `GET /api/health` | Service health check |
+| `UserController` | `POST /api/users/register` | Register a new student account |
+| `UserController` | `POST /api/users/login` | Sign in with email and `passwordHash` field |
+| `ScheduleController` | `POST /api/users/{userId}/schedules` | Create a new schedule and set it active |
+| `ScheduleController` | `GET /api/users/{userId}/schedules` | List schedules for a user |
+| `ScheduleController` | `PUT /api/schedules/{scheduleId}/activate` | Switch active schedule for the owner |
+| `ScheduleController` | `DELETE /api/schedules/{scheduleId}` | Delete schedule + blocks, notes, reminders, submissions |
+| `TimeBlockController` | `GET /api/schedules/{scheduleId}/blocks` | List all time blocks in a schedule |
+| `TimeBlockController` | `POST /api/blocks` | Create block + seed default reminders |
+| `TimeBlockController` | `PUT /api/blocks/{blockId}` | Update block (resets reminder triggers if day/time changes) |
+| `TimeBlockController` | `PUT /api/blocks/{blockId}/verify` | Mark an imported block as verified |
+| `TimeBlockController` | `DELETE /api/blocks/{blockId}` | Delete block + child notes and reminders |
+| `TimeBlockController` | `GET /api/blocks/{blockId}/notes` | List checklist notes for a block |
+| `TimeBlockController` | `POST /api/blocks/{blockId}/notes` | Add a checklist note |
+| `TimeBlockController` | `PUT /api/notes/{noteId}/toggle` | Toggle a checklist note's completion |
+| `TimeBlockController` | `DELETE /api/notes/{noteId}` | Delete a checklist note |
+| `TimeBlockController` | `GET /api/schedules/{scheduleId}/reminders` | List all reminders in a schedule |
+| `TimeBlockController` | `GET /api/blocks/{blockId}/reminders` | List reminders for a block |
+| `TimeBlockController` | `POST /api/blocks/{blockId}/reminders` | Add a reminder (deduplicates identical offset + anchor) |
+| `TimeBlockController` | `PUT /api/reminders/{reminderId}` | Update offset/anchor (resets trigger state on change) |
+| `TimeBlockController` | `DELETE /api/reminders/{reminderId}` | Delete a reminder |
+| `SubmittedScheduleController` | `POST /api/schedules/{scheduleId}/submit` | Parse pasted schedule text (`?replaceExisting=true\|false`) |
+| `SubmittedScheduleController` | `POST /api/schedules/{scheduleId}/submit/upload` | Parse uploaded image/PDF/TXT/CSV (`?replaceExisting=true\|false`) |
+| `SubmittedScheduleController` | `GET /api/schedules/{scheduleId}/submissions` | List past OCR submissions with repopulated `parsedBlocks` |
+| `PushSubscriptionController` | `GET /api/push/vapid-public-key` | Return VAPID public key / config status |
+| `PushSubscriptionController` | `POST /api/users/{userId}/push-subscriptions` | Register or update a device push subscription |
+| `PushSubscriptionController` | `DELETE /api/users/{userId}/push-subscriptions` | Remove a device push subscription |
+| `PushSubscriptionController` | `POST /api/users/{userId}/push-subscriptions/test` | Send a test push notification |
+| `PushSubscriptionController` | `POST /api/internal/reminders/dispatch` | Token-protected manual trigger (`X-Dispatch-Token`) |
+
+### Key Backend Workflows
+
+1. **AI/OCR Schedule Import Pipeline:**
+   - `SubmittedScheduleController` → `SubmittedScheduleService` → `GeminiOcrService` → `ScheduleParserHelper` → saves unverified `TimeBlock` rows (`isVerified = false`) → calls `ReminderService.createDefaultRemindersForBlocks()`.
+   - When `replaceExisting=true`, only existing `CLASS` blocks (and their notes/reminders) are deleted; manual `STUDY` and personal blocks are preserved.
+   - `ScheduleParserHelper` expands compound day formats (`MWF`, `TTh`, etc.), validates `startTime < endTime`, deduplicates entries, and returns `422` from the controller if parsing status is `FAILED`.
+2. **Reminder & Web Push Engine:**
+   - `ReminderService` seeds 3 default reminders per new block: `5m` before `START`, `0m` at `START`, and `0m` at `END`, and backfills missing `START`/`END` reminders on `ApplicationReadyEvent`.
+   - `TimeBlockService.updateBlock()` detects `dayOfWeek`, `startTime`, or `endTime` changes and automatically calls `reminderService.resetTriggersForBlock(blockId)` so rescheduled blocks re-arm their alerts.
+   - `ReminderDispatchScheduler` runs every 60 seconds (`@Scheduled(fixedRate = 60_000)`), resolves each user's timezone from `PushSubscription`, checks a 5-minute grace window (`[triggerAt, triggerAt + 5m)`), supports both `START` and `END` anchors, and uses atomic DB claim/release (`claimOccurrence`, `markOccurrenceSent`, `releaseOccurrenceClaim`) to prevent duplicate deliveries.
+
+## 4. Frontend Architecture & State Flow
+
+Source root: `frontend/src/` (`api/`, `components/`, `context/`, `hooks/`, `lib/`, `pages/`).
+
+### Provider Tree (`App.jsx`)
+
+When signed in, `App.jsx` mounts:
+`AuthProvider` → `ScheduleProvider (key={user.userID})` → `NotificationProvider` → `PomodoroProvider` → `Shell`.
+
+### Navigation & Major Components
+
+- **State-driven UI (no router):** `importing` state toggles `ImportVerify` vs. `DashboardPage` (which mounts `WeeklyGrid` with `key={activeSchedule.scheduleID}`).
+- **`WeeklyGrid.jsx`:** Switches between `day`, `week`, and `list` views, filters by block type, renders `<CapacityMeter blocks={blocks} />` above the grid using the unfiltered week, groups short/off-hour blocks into the Quick strip, and opens `BlockDialog` on click.
+- **`CapacityMeter.jsx`:** Displays live weekly planned study hours vs. priority-weighted recommended study target and realistic free waking capacity (60% of free hours after merging overlapping fixed blocks), a target marker on the progress bar, a Mon–Sun open-time breakdown strip (`dailyFree`), and `underplanned` / `healthy` / `tight` / `overloaded` states.
+- **Global overlays:** `BlockDialog`, `NotificationDialog`, `NotificationToast`, and `PomodoroTimer`.
+
+### Hooks & Pure Utility Modules
+
+- **`hooks/useBlocks.js`:** Fetches, adds, edits, and deletes `TimeBlock` rows for the active schedule.
+- **`hooks/useBlockExtras.js`:** Loads and saves checklist notes and reminders inside `BlockDialog`.
+- **`lib/blockUtils.js`:** Grid constants (`START_HOUR = 7`, `END_HOUR = 21`, `HOUR_PX = 40`, `MIN_BLOCK_PX = 24`, `QUICK_MAX_MINUTES = 30`, `WAKING_HOURS_PER_DAY = 16`, `DAY_WAKING_MINUTES = 960`, `WEEKLY_WAKING_MINUTES = 6720`, `REALISTIC_STUDY_RATIO = 0.6`, `STUDY_MULTIPLIER_BY_PRIORITY`), time helpers (`toMinutes`, `formatTime`, `formatHours`, `minutesToInput`), `isQuickBlock()`, `splitQuickBlocks()`, `gridBounds()`, `layoutDay()` (side-by-side lane placement for overlapping blocks), `normalizeBlockType()` (handles `PERS` + `PERSONAL`), `mergeIntervals()`, `getStudyMultiplier()`, and `computeWeeklyCapacity()` (recommended study target, study gap, `underplanned` status, and `dailyFree` breakdown).
+- **`lib/pomodoro.js`:** Pure timer math with `PRESETS` (`25-5` and `45-10`), `buildPlan()`, `createSession()`, timestamp-based `getProgress()`, `canFinishEarly()`, and `formatChecklistRecap()`.
+- **`lib/notifications.js` & `lib/soundAlert.js`:** Browser notification/Web Push subscription helpers and Web Audio chimes/alarm loops.
+
+### Client-Side Alerts & Storage
+
+- **`NotificationContext.jsx`:** Polls active schedule blocks + reminders every 10s (`POLL_INTERVAL_MS = 10_000`), deduplicates via `sessionStorage`, plays persistent sticky alarm loops for exact start/end alerts (`offsetMinutes === 0`), and fetches a checklist recap for `END` alarms.
+- **Browser Storage Keys:**
+  - `localStorage['studyflow.user']` — signed-in user object.
+  - `localStorage['studyflow.pomodoroSession']` — active Pomodoro session state (survives reloads).
+  - `localStorage['studyflow.pomodoroPreset']` — chosen Pomodoro preset key.
+  - `sessionStorage['studyflow.firedReminders']` — fired reminder dedupe keys (48h cutoff).
+
+## 5. Known Architectural Constraints & Quirks
+
+1. **Recurring weekly template, not dated events:** `TimeBlock` stores `dayOfWeek` + `startTime`/`endTime` with no calendar date or completion status. Moving a block permanently changes every future week; tracking per-week completion or streaks requires either `(blockId, weekKey)` client storage or a new `study_session_log` table.
+2. **`PERSONAL` vs. `PERS` block type mismatch:** Frontend `blockUtils.js` uses `'PERSONAL'`, while backend `ScheduleParserHelper` and `GeminiOcrService` normalize it to `'PERS'`. New logic that inspects block types (filtering, capacity math, conflict scanning) must handle both—or treat any non-`STUDY` block as fixed/busy.
+3. **No backend overlap/conflict validation:** `TimeBlockService` only checks `startTime < endTime`. Overlapping blocks are allowed and rendered side-by-side by `layoutDay()`.
+4. **`isQuickBlock()` trap:** Non-class blocks `<= 30 min` or outside `7:00 AM–9:00 PM` are moved off the main grid into the top Quick strip. Do not shorten a block's saved `endTime` in MySQL for temporary "lite" sessions.
+5. **Existing Pomodoro & checklist engine:** `PomodoroContext` + `PomodoroTimer` already provide block-linked timers, live checklist toggling, and early finish. Extend this system rather than adding a second timer or installing React Router.
+6. **Current auth/CORS & schema baseline:** `UserService` compares `passwordHash` directly without server-side password hashing or JWT sessions, controllers use `@CrossOrigin(origins = "*")`, and JPA uses `ddl-auto=update` (no Flyway/Liquibase migrations yet).
+
+## 6. Pre-Feature Planning Checklist
+
+Before designing or coding a new feature in StudyFlow, check:
+1. Does it mutate the **recurring weekly `TimeBlock` template**, or does it need **per-date/per-week history**?
+2. Does it handle both **`PERS` and `PERSONAL`** block types (or treat all non-`STUDY` blocks consistently)?
+3. Can it reuse **`PomodoroContext`**, **`lib/pomodoro.js`**, **`lib/blockUtils.js`**, or **`TimeBlockService.updateBlock()`** (automatic reminder reset) instead of duplicating logic?
+4. Will changing a block's duration accidentally trigger **`isQuickBlock()`** or affect **existing reminders**?
+5. Does it genuinely need a new library or route, or does it fit StudyFlow's **state-driven view architecture**?

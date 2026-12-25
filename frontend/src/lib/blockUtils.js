@@ -28,7 +28,8 @@ export const PRIORITIES = ['HIGH', 'MED', 'LOW']
 export const SWATCHES = ['#3B82F6', '#10B981', '#8B5CF6', '#F59E0B', '#EF4444', '#EC4899', '#14B8A6', '#64748B']
 
 export function typeInfo(key) {
-  return TYPES.find((t) => t.key === key) ?? TYPES[0]
+  const normalized = normalizeBlockType(key)
+  return TYPES.find((t) => t.key === normalized) ?? TYPES[0]
 }
 
 export function safeColor(hex, type) {
@@ -68,18 +69,31 @@ export function hourLabel(h) {
   return `${h12} ${h < 12 ? 'AM' : 'PM'}`
 }
 
-// Monday-based current week: which column is today, and the date number of each day.
-export function currentWeek() {
-  const now = new Date()
+const SHORT_MONTH = new Intl.DateTimeFormat('en-US', { month: 'short' })
+
+// Monday-based current week: today's index, date numbers, short day labels ("Dec 23"), and a week range label.
+export function currentWeek(referenceDate = new Date()) {
+  const now = referenceDate instanceof Date ? referenceDate : new Date()
   const todayIndex = (now.getDay() + 6) % 7
-  const monday = new Date(now)
-  monday.setDate(now.getDate() - todayIndex)
-  const dates = DAYS.map((_, i) => {
-    const d = new Date(monday)
-    d.setDate(monday.getDate() + i)
-    return d.getDate()
-  })
-  return { todayIndex, dates }
+  const dayDates = DAYS.map((_, i) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - todayIndex + i))
+  const dates = dayDates.map((d) => d.getDate())
+  const dayLabels = dayDates.map((d) => `${SHORT_MONTH.format(d)} ${d.getDate()}`)
+
+  const first = dayDates[0]
+  const last = dayDates[dayDates.length - 1]
+  const firstMonth = SHORT_MONTH.format(first)
+  const lastMonth = SHORT_MONTH.format(last)
+
+  let rangeLabel
+  if (first.getFullYear() !== last.getFullYear()) {
+    rangeLabel = `${firstMonth} ${first.getDate()}, ${first.getFullYear()} – ${lastMonth} ${last.getDate()}, ${last.getFullYear()}`
+  } else if (first.getMonth() !== last.getMonth()) {
+    rangeLabel = `${firstMonth} ${first.getDate()} – ${lastMonth} ${last.getDate()}, ${last.getFullYear()}`
+  } else {
+    rangeLabel = `${firstMonth} ${first.getDate()} – ${last.getDate()}, ${last.getFullYear()}`
+  }
+
+  return { todayIndex, dates, dayLabels, rangeLabel }
 }
 
 // Default visible grid is 7 AM - 9 PM; expands automatically when blocks exist earlier or later.
@@ -162,4 +176,139 @@ export function layoutDay(blocks, startHour = START_HOUR, endHour = END_HOUR) {
   }
   flush()
   return out
+}
+
+// Weekly capacity constants (used by CapacityMeter).
+export const WAKING_HOURS_PER_DAY = 16
+export const WEEKLY_WAKING_MINUTES = 7 * WAKING_HOURS_PER_DAY * 60 // 6720 min = 112h
+export const REALISTIC_STUDY_RATIO = 0.6
+export const DAY_WAKING_MINUTES = WAKING_HOURS_PER_DAY * 60 // 960 min = 16h
+export const STUDY_MULTIPLIER_BY_PRIORITY = {
+  HIGH: 1.5,
+  MED: 1,
+  LOW: 0.5,
+}
+
+// Returns how many study hours are recommended per hour of class based on priority.
+export function getStudyMultiplier(priorityLevel) {
+  const key = typeof priorityLevel === 'string' ? priorityLevel.trim().toUpperCase() : ''
+  return STUDY_MULTIPLIER_BY_PRIORITY[key] ?? 1
+}
+
+// Normalizes backend OCR ("PERS") and frontend UI ("PERSONAL") into one consistent type key.
+export function normalizeBlockType(raw) {
+  const upper = typeof raw === 'string' ? raw.trim().toUpperCase() : ''
+  if (upper === 'STUDY') return 'STUDY'
+  if (upper === 'PERS' || upper === 'PERSONAL') return 'PERSONAL'
+  return 'CLASS'
+}
+
+// Sorts and merges overlapping or adjacent [{ start, end }] intervals so time is never double-counted.
+export function mergeIntervals(intervals) {
+  const valid = intervals
+    .filter((iv) => Number.isFinite(iv?.start) && Number.isFinite(iv?.end) && iv.end > iv.start)
+    .sort((a, b) => a.start - b.start || a.end - b.end)
+
+  if (valid.length === 0) return []
+
+  const merged = [{ start: valid[0].start, end: valid[0].end }]
+  for (let i = 1; i < valid.length; i += 1) {
+    const prev = merged[merged.length - 1]
+    const next = valid[i]
+    if (next.start <= prev.end) {
+      prev.end = Math.max(prev.end, next.end)
+    } else {
+      merged.push({ start: next.start, end: next.end })
+    }
+  }
+  return merged
+}
+
+// Formats minutes into a compact hour string (e.g. 0 -> "0h", 90 -> "1.5h", 120 -> "2h").
+export function formatHours(minutes) {
+  const rounded = Math.round((minutes / 60) * 10) / 10
+  return `${rounded}h`
+}
+
+// Computes weekly fixed, free, realistic study capacity, and overload status across MON-SUN.
+export function computeWeeklyCapacity(blocks = []) {
+  const dayKeys = new Set(DAYS.map((d) => d.key))
+  const fixedByDay = Object.fromEntries(DAYS.map((d) => [d.key, []]))
+  const studyByDay = Object.fromEntries(DAYS.map((d) => [d.key, []]))
+
+  let rawRecommendedMinutes = 0
+
+  for (const block of blocks) {
+    const dayKey = typeof block?.dayOfWeek === 'string' ? block.dayOfWeek.trim().toUpperCase() : ''
+    if (!dayKeys.has(dayKey)) continue
+    const start = toMinutes(block.startTime)
+    const end = toMinutes(block.endTime)
+    if (Number.isNaN(start) || Number.isNaN(end) || end <= start) continue
+
+    const type = normalizeBlockType(block.blockType)
+    if (type === 'STUDY') {
+      studyByDay[dayKey].push({ start, end })
+    } else {
+      fixedByDay[dayKey].push({ start, end })
+     
+    } 
+
+    if (type === 'CLASS') {
+      rawRecommendedMinutes += (end - start) * getStudyMultiplier(block.priorityLevel)
+    }
+  }
+
+  let fixedMinutes = 0
+  let studyMinutes = 0
+  const dailyFree = []
+
+  for (const d of DAYS) {
+    for (const iv of mergeIntervals(fixedByDay[d.key])) {
+      fixedMinutes += iv.end - iv.start
+    }
+    for (const iv of mergeIntervals(studyByDay[d.key])) {
+      studyMinutes += iv.end - iv.start
+    }
+    let dayBusyMinutes = 0
+    for (const iv of mergeIntervals([...fixedByDay[d.key], ...studyByDay[d.key]])) {
+      dayBusyMinutes += iv.end - iv.start
+    }
+    const dayFreeMinutes = Math.max(0, DAY_WAKING_MINUTES - dayBusyMinutes)
+    dailyFree.push({ key: d.key, label: d.short, freeMinutes: dayFreeMinutes })
+  }
+
+  const freeMinutes = Math.max(0, WEEKLY_WAKING_MINUTES - fixedMinutes)
+  const realisticCapacityMinutes = Math.round(freeMinutes * REALISTIC_STUDY_RATIO)
+  const recommendedStudyMinutes = Math.min(Math.round(rawRecommendedMinutes), realisticCapacityMinutes)
+  const studyGapMinutes = Math.max(0, recommendedStudyMinutes - studyMinutes)
+  const deltaMinutes = realisticCapacityMinutes - studyMinutes
+  const percent =
+    realisticCapacityMinutes > 0
+      ? Math.round((studyMinutes / realisticCapacityMinutes) * 100)
+      : studyMinutes > 0
+        ? 100
+        : 0
+
+  let status = 'healthy'
+  if (studyMinutes > realisticCapacityMinutes) {
+    status = 'overloaded'
+  } else if (realisticCapacityMinutes > 0 && studyMinutes / realisticCapacityMinutes > 0.8) {
+    status = 'tight'
+  } else if (recommendedStudyMinutes > 0 && studyMinutes < recommendedStudyMinutes) {
+    status = 'underplanned'
+  }
+
+  return {
+    wakingMinutes: WEEKLY_WAKING_MINUTES,
+    fixedMinutes,
+    studyMinutes,
+    freeMinutes,
+    realisticCapacityMinutes,
+    recommendedStudyMinutes,
+    studyGapMinutes,
+    dailyFree,
+    deltaMinutes,
+    percent,
+    status,
+  }
 }

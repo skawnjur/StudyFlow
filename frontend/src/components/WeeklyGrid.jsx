@@ -14,12 +14,14 @@ import {
   hourLabel,
   layoutDay,
   minutesToInput,
+  normalizeBlockType,
   safeColor,
   splitQuickBlocks,
   toMinutes,
   typeInfo,
 } from '../lib/blockUtils'
 import BlockDialog from './BlockDialog'
+import CapacityMeter from './CapacityMeter'
 
 const FILTER_OPTIONS = [{ key: 'ALL', label: 'All' }, ...TYPES]
 
@@ -49,7 +51,7 @@ export default function WeeklyGrid({ scheduleId }) {
       if (document.visibilityState !== 'visible') return
       const next = currentWeek()
       setWeek((prev) => {
-        if (prev.todayIndex === next.todayIndex && prev.dates[0] === next.dates[0]) {
+        if (prev.todayIndex === next.todayIndex && prev.rangeLabel === next.rangeLabel) {
           return prev
         }
         setSelectedDay((sel) => (sel === prev.todayIndex ? next.todayIndex : sel))
@@ -61,7 +63,7 @@ export default function WeeklyGrid({ scheduleId }) {
   }, [])
 
   const visibleBlocks = useMemo(
-    () => (typeFilter === 'ALL' ? blocks : blocks.filter((b) => b.blockType === typeFilter)),
+    () => (typeFilter === 'ALL' ? blocks : blocks.filter((b) => normalizeBlockType(b.blockType) === typeFilter)),
     [blocks, typeFilter],
   )
 
@@ -135,8 +137,8 @@ export default function WeeklyGrid({ scheduleId }) {
     <main className="workspace">
       <div className="grid-toolbar">
         <div className="grid-heading">
-          <h1>{view === 'day' ? selected.long : 'This Week'}</h1>
-          <p className="muted">{countText}</p>
+          <h1>{view === 'day' ? `${selected.long}, ${week.dayLabels[selectedDay]}` : 'This Week'}</h1>
+          <p className="muted">{view === 'day' ? countText : `${week.rangeLabel} · ${countText}`}</p>
         </div>
         <div className="grid-actions">
           <div className="filter-pills" role="group" aria-label="Filter by block type">
@@ -168,6 +170,8 @@ export default function WeeklyGrid({ scheduleId }) {
           </button>
         </div>
       </div>
+
+      {!loading && !error && <CapacityMeter blocks={blocks} />}
 
       {error && (
         <div className="form-error grid-error" role="alert">
@@ -223,7 +227,7 @@ export default function WeeklyGrid({ scheduleId }) {
               <section key={d.key} className="agenda-day">
                 <header className={`agenda-day-head${isToday ? ' is-today' : ''}`}>
                   <h2>
-                    {d.long} <span>{week.dates[idx]}</span>
+                    {d.long} <span>{week.dayLabels[idx]}</span>
                   </h2>
                   {isToday && <span className="agenda-today-pill">Today</span>}
                 </header>
