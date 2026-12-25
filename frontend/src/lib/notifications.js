@@ -316,6 +316,7 @@ export async function showLocalNotification({
   blockId = null,
   reminderId = null,
   startsAt = null,
+  sticky = false,
 }) {
   const capabilities = detectNotificationCapabilities()
   if (!capabilities.supported || window.Notification.permission !== 'granted') {
@@ -331,8 +332,9 @@ export async function showLocalNotification({
       badge: '/icon-192.png',
       tag,
       renotify: true,
+      requireInteraction: Boolean(sticky),
       silent: false,
-      vibrate: [200, 100, 200],
+      vibrate: sticky ? [500, 200, 500, 200, 500] : [200, 100, 200],
       data: { url, blockId, reminderId, startsAt },
     })
     return true

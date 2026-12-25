@@ -18,6 +18,9 @@ public interface ReminderRepository extends JpaRepository<Reminder, Integer> {
     @Query("SELECT r FROM Reminder r JOIN TimeBlock tb ON r.blockID = tb.blockID WHERE tb.scheduleID = :scheduleId")
     List<Reminder> findByScheduleID(@Param("scheduleId") int scheduleId);
 
+    @Query("SELECT DISTINCT r.blockID FROM Reminder r")
+    List<Integer> findDistinctBlockIdsWithReminders();
+
     @Query("""
             SELECT new com.cituccs.studyflow.DTO.ActiveReminderCandidate(r, tb, s.user.userID, s.isActive)
             FROM Reminder r

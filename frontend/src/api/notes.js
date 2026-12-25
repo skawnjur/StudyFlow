@@ -7,8 +7,8 @@ export const toggleNote = (noteId) => request(`/api/notes/${noteId}/toggle`, { m
 export const deleteNote = (noteId) => request(`/api/notes/${noteId}`, { method: 'DELETE' })
 
 export const listReminders = (blockId) => request(`/api/blocks/${blockId}/reminders`)
-export const addReminder = (blockId, offsetMinutes) =>
-  request(`/api/blocks/${blockId}/reminders`, { method: 'POST', body: { offsetMinutes } })
-export const updateReminder = (id, offsetMinutes) =>
-  request(`/api/reminders/${id}`, { method: 'PUT', body: { offsetMinutes } })
+export const addReminder = (blockId, offsetMinutes, anchor = 'START') =>
+  request(`/api/blocks/${blockId}/reminders`, { method: 'POST', body: { offsetMinutes, anchor } })
+export const updateReminder = (id, offsetMinutes, anchor = 'START') =>
+  request(`/api/reminders/${id}`, { method: 'PUT', body: { offsetMinutes, anchor } })
 export const deleteReminder = (id) => request(`/api/reminders/${id}`, { method: 'DELETE' })
