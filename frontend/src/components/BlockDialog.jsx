@@ -40,7 +40,7 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
   const [busy, setBusy] = useState(false)
   const firstRef = useRef(null)
   const extras = useBlockExtras(block?.blockID)
-  const { startSession } = usePomodoro()
+  const { startSession, startLiteSession } = usePomodoro()
 
   useEffect(() => {
     firstRef.current?.focus()
@@ -263,17 +263,30 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
         ) : (
           <>
             {editing && type === 'STUDY' && (
-              <button
-                type="button"
-                className="btn btn-outline btn-block-pomo"
-                disabled={busy}
-                onClick={() => {
-                  startSession(block)
-                  onClose()
-                }}
-              >
-                Start Pomodoro
-              </button>
+              <div className="block-pomo-actions">
+                <button
+                  type="button"
+                  className="btn btn-outline btn-block-pomo"
+                  disabled={busy}
+                  onClick={() => {
+                    startSession(block)
+                    onClose()
+                  }}
+                >
+                  Start Pomodoro
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-block-lite"
+                  disabled={busy}
+                  onClick={() => {
+                    startLiteSession(block)
+                    onClose()
+                  }}
+                >
+                  Lite Mode (20m)
+                </button>
+              </div>
             )}
             <div className="dialog-footer">
               {editing && (
