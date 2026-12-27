@@ -22,7 +22,7 @@ const MAX_TIME = minutesToInput(END_HOUR * 60) // "21:00"
 //   block    -> the block being edited, or null to add a new one
 //   defaults -> { day, start, end } used for a new block (from the slot the user clicked)
 //   onSave(payload) must return a promise; onDelete() is only used when editing.
-export default function BlockDialog({ block, defaults = { day: 'MON', start: '09:00', end: '10:00' }, onSave, onDelete, onClose }) {
+export default function BlockDialog({ block, defaults = { day: 'MON', start: '09:00', end: '10:00' }, onSave, onDelete, onReschedule, onClose }) {
   const editing = Boolean(block)
 
   const [type, setType] = useState(typeInfo(block?.blockType ?? defaults.type).key)
@@ -263,30 +263,45 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
         ) : (
           <>
             {editing && type === 'STUDY' && (
-              <div className="block-pomo-actions">
-                <button
-                  type="button"
-                  className="btn btn-outline btn-block-pomo"
-                  disabled={busy}
-                  onClick={() => {
-                    startSession(block)
-                    onClose()
-                  }}
-                >
-                  Start Pomodoro
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-outline btn-block-lite"
-                  disabled={busy}
-                  onClick={() => {
-                    startLiteSession(block)
-                    onClose()
-                  }}
-                >
-                  Lite Mode (20m)
-                </button>
-              </div>
+              <>
+                <div className="block-pomo-actions">
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-block-pomo"
+                    disabled={busy}
+                    onClick={() => {
+                      startSession(block)
+                      onClose()
+                    }}
+                  >
+                    Start Pomodoro
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-block-lite"
+                    disabled={busy}
+                    onClick={() => {
+                      startLiteSession(block)
+                      onClose()
+                    }}
+                  >
+                    Lite Mode (20m)
+                  </button>
+                </div>
+                {onReschedule && (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-block-reschedule"
+                    disabled={busy}
+                    onClick={() => {
+                      onReschedule(block)
+                      onClose()
+                    }}
+                  >
+                    Missed / Reschedule
+                  </button>
+                )}
+              </>
             )}
             <div className="dialog-footer">
               {editing && (

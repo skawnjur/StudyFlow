@@ -1,5 +1,6 @@
 package com.cituccs.studyflow.Controller;
 
+import com.cituccs.studyflow.DTO.RecoverySlotDTO;
 import com.cituccs.studyflow.Entity.BlockNote;
 import com.cituccs.studyflow.Entity.Reminder;
 import com.cituccs.studyflow.Entity.TimeBlock;
@@ -8,6 +9,7 @@ import com.cituccs.studyflow.Service.TimeBlockService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalTime;
 import java.util.List;
 import java.util.Map;
 
@@ -59,6 +61,19 @@ public class TimeBlockController {
         return timeBlockService.verifyBlock(blockId)
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
+    }
+
+    @GetMapping("/blocks/{blockId}/recovery-slots")
+    public ResponseEntity<?> getRecoverySlots(@PathVariable int blockId,
+                                              @RequestParam String fromDay,
+                                              @RequestParam(required = false) LocalTime fromTime,
+                                              @RequestParam(defaultValue = "false") boolean sameDayOnly) {
+        try {
+            List<RecoverySlotDTO> slots = timeBlockService.findRecoverySlots(blockId, fromDay, fromTime, sameDayOnly);
+            return ResponseEntity.ok(slots);
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(Map.of("error", ex.getMessage()));
+        }
     }
 
     @DeleteMapping("/blocks/{blockId}")

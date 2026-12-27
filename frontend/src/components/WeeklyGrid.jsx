@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import '../grid.css'
 import { useBlocks } from '../hooks/useBlocks'
+import { usePomodoro } from '../context/PomodoroContext'
 import {
   DAYS,
   END_HOUR,
@@ -22,6 +23,7 @@ import {
 } from '../lib/blockUtils'
 import BlockDialog from './BlockDialog'
 import CapacityMeter from './CapacityMeter'
+import RecoveryDialog from './RecoveryDialog'
 
 const FILTER_OPTIONS = [{ key: 'ALL', label: 'All' }, ...TYPES]
 
@@ -39,7 +41,15 @@ function roomText(block) {
 // Mount it with key={scheduleId} so switching schedules starts with a clean state.
 export default function WeeklyGrid({ scheduleId }) {
   const { blocks, loading, error, retry, addBlock, editBlock, removeBlock } = useBlocks(scheduleId)
+  const { registerRescheduleHandler } = usePomodoro()
   const [dialog, setDialog] = useState(null) // { block } to edit, or { defaults } to add
+  const [recoveryBlock, setRecoveryBlock] = useState(null) // block currently being rescheduled
+
+  // Wire Phase 2 Post-Session Check-In "Reschedule" button directly to RecoveryDialog.
+  useEffect(() => {
+    registerRescheduleHandler((block) => setRecoveryBlock(block))
+    return () => registerRescheduleHandler(null)
+  }, [registerRescheduleHandler])
   const [week, setWeek] = useState(currentWeek)
   const [selectedDay, setSelectedDay] = useState(() => currentWeek().todayIndex)
   const [view, setView] = useState(startView) // 'day' | 'week' | 'list'
@@ -385,6 +395,16 @@ export default function WeeklyGrid({ scheduleId }) {
           onClose={closeDialog}
           onSave={(payload) => (dialog.block ? editBlock(dialog.block.blockID, payload) : addBlock(payload))}
           onDelete={() => removeBlock(dialog.block.blockID)}
+          onReschedule={(block) => setRecoveryBlock(block)}
+        />
+      )}
+
+      {recoveryBlock && (
+        <RecoveryDialog
+          block={recoveryBlock}
+          blocks={blocks}
+          onClose={() => setRecoveryBlock(null)}
+          onMove={(patch) => editBlock(recoveryBlock.blockID, patch)}
         />
       )}
     </main>

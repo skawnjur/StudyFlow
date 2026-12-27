@@ -58,6 +58,7 @@ Package root: `com.cituccs.studyflow` (`Controller/`, `Service/`, `Repository/`,
 | `TimeBlockController` | `POST /api/blocks` | Create block + seed default reminders |
 | `TimeBlockController` | `PUT /api/blocks/{blockId}` | Update block (resets reminder triggers if day/time changes) |
 | `TimeBlockController` | `PUT /api/blocks/{blockId}/verify` | Mark an imported block as verified |
+| `TimeBlockController` | `GET /api/blocks/{blockId}/recovery-slots` | Suggest top 3 conflict-free weekly slots (`?fromDay=...&fromTime=...`) |
 | `TimeBlockController` | `DELETE /api/blocks/{blockId}` | Delete block + child notes and reminders |
 | `TimeBlockController` | `GET /api/blocks/{blockId}/notes` | List checklist notes for a block |
 | `TimeBlockController` | `POST /api/blocks/{blockId}/notes` | Add a checklist note |
@@ -100,16 +101,17 @@ When signed in, `App.jsx` mounts:
 ### Navigation & Major Components
 
 - **State-driven UI (no router):** `importing` state toggles `ImportVerify` vs. `DashboardPage` (which mounts `WeeklyGrid` with `key={activeSchedule.scheduleID}`).
-- **`WeeklyGrid.jsx`:** Switches between `day`, `week`, and `list` views, filters by block type, renders `<CapacityMeter blocks={blocks} />` above the grid using the unfiltered week, groups short/off-hour blocks into the Quick strip, and opens `BlockDialog` on click.
+- **`WeeklyGrid.jsx`:** Switches between `day`, `week`, and `list` views, filters by block type, renders `<CapacityMeter blocks={blocks} />` above the grid using the unfiltered week, groups short/off-hour blocks into the Quick strip, opens `BlockDialog` on click, and wires `RecoveryDialog` from both `BlockDialog` and `PomodoroContext`.
 - **`CapacityMeter.jsx`:** Displays live weekly planned study hours vs. priority-weighted recommended study target and realistic free waking capacity (60% of free hours after merging overlapping fixed blocks), a target marker on the progress bar, a Mon–Sun open-time breakdown strip (`dailyFree`), and `underplanned` / `healthy` / `tight` / `overloaded` states.
-- **Global overlays:** `BlockDialog`, `NotificationDialog`, `NotificationToast`, and `PomodoroTimer`.
+- **`RecoveryDialog.jsx`:** Calls `GET /api/blocks/{blockId}/recovery-slots` and lets the student move a missed weekly `STUDY` block to one of the top 3 conflict-free slots via `PUT /api/blocks/{blockId}`.
+- **Global overlays:** `BlockDialog`, `NotificationDialog`, `NotificationToast`, and `PomodoroTimer` (with Focus Mode overlay, `lite-20` preset, and Post-Session Check-In).
 
 ### Hooks & Pure Utility Modules
 
 - **`hooks/useBlocks.js`:** Fetches, adds, edits, and deletes `TimeBlock` rows for the active schedule.
 - **`hooks/useBlockExtras.js`:** Loads and saves checklist notes and reminders inside `BlockDialog`.
 - **`lib/blockUtils.js`:** Grid constants (`START_HOUR = 7`, `END_HOUR = 21`, `HOUR_PX = 40`, `MIN_BLOCK_PX = 24`, `QUICK_MAX_MINUTES = 30`, `WAKING_HOURS_PER_DAY = 16`, `DAY_WAKING_MINUTES = 960`, `WEEKLY_WAKING_MINUTES = 6720`, `REALISTIC_STUDY_RATIO = 0.6`, `STUDY_MULTIPLIER_BY_PRIORITY`), time helpers (`toMinutes`, `formatTime`, `formatHours`, `minutesToInput`), `isQuickBlock()`, `splitQuickBlocks()`, `gridBounds()`, `layoutDay()` (side-by-side lane placement for overlapping blocks), `normalizeBlockType()` (handles `PERS` + `PERSONAL`), `mergeIntervals()`, `getStudyMultiplier()`, and `computeWeeklyCapacity()` (recommended study target, study gap, `underplanned` status, and `dailyFree` breakdown).
-- **`lib/pomodoro.js`:** Pure timer math with `PRESETS` (`25-5` and `45-10`), `buildPlan()`, `createSession()`, timestamp-based `getProgress()`, `canFinishEarly()`, and `formatChecklistRecap()`.
+- **`lib/pomodoro.js`:** Pure timer math with `PRESETS` (`25-5`, `45-10`, and `lite-20`), `buildPlan()`, `createSession()`, timestamp-based `getProgress()`, `canFinishEarly()`, and `formatChecklistRecap()`.
 - **`lib/notifications.js` & `lib/soundAlert.js`:** Browser notification/Web Push subscription helpers and Web Audio chimes/alarm loops.
 
 ### Client-Side Alerts & Storage
