@@ -18,6 +18,15 @@ export const PRESETS = {
     longBreakMin: 20,
     longEvery: 3,
   },
+  'lite-20': {
+    key: 'lite-20',
+    label: 'Lite 20m',
+    focusMin: 20,
+    shortBreakMin: 0,
+    longBreakMin: 0,
+    longEvery: 1,
+    isLite: true,
+  },
 }
 
 export function getPreset(presetKey) {
@@ -35,6 +44,10 @@ export function formatMMSS(ms) {
 // Builds the full Pomodoro phase list for a block's duration, alternating FOCUS and BREAK phases.
 export function buildPlan(totalMinutes, presetKey = '25-5') {
   const preset = getPreset(presetKey)
+  // Lite Mode is always a single low-pressure 20-minute sprint (never split into breaks).
+  if (preset.isLite) {
+    return [{ type: 'FOCUS', label: 'Lite Focus · 20m', minutes: preset.focusMin }]
+  }
   let remaining = Math.max(1, Number(totalMinutes) || preset.focusMin)
   const phases = []
   let focusCount = 0
@@ -77,16 +90,35 @@ export function createSession(block, presetKey = '25-5', durationMinutes = null,
   const preset = getPreset(presetKey)
   const fullCycleMin =
     preset.focusMin * preset.longEvery + preset.shortBreakMin * (preset.longEvery - 1)
-  const totalMin = durationMinutes && durationMinutes > 0 ? durationMinutes : fullCycleMin
+  const totalMin = preset.isLite
+    ? preset.focusMin
+    : durationMinutes && durationMinutes > 0
+      ? durationMinutes
+      : fullCycleMin
   const plan = buildPlan(totalMin, preset.key)
+  const blockId = block?.blockID ?? block?.blockId ?? null
   return {
-    blockId: block?.blockID ?? block?.blockId ?? null,
+    blockId,
     blockTitle: (block?.title || block?.courseCode || 'Study Session').trim(),
+    // Keep a tiny JSON-safe snapshot of the block so Phase 3 reschedule can read it after a reload.
+    block: blockId
+      ? {
+          blockID: blockId,
+          blockType: block?.blockType ?? 'STUDY',
+          courseCode: block?.courseCode ?? '',
+          title: block?.title ?? '',
+          dayOfWeek: block?.dayOfWeek ?? null,
+          startTime: block?.startTime ?? null,
+          endTime: block?.endTime ?? null,
+        }
+      : null,
     presetKey: preset.key,
+    isLite: Boolean(preset.isLite),
     startedAt: now,
     pausedAt: null,
     pausedMs: 0,
-    endsAt, // optional timestamp when the scheduled block ends
+    // Lite Mode never clips to the saved TimeBlock.endTime or mutates the block in MySQL.
+    endsAt: preset.isLite ? null : endsAt,
     plan,
   }
 }

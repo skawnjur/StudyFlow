@@ -1,5 +1,6 @@
 package com.cituccs.studyflow.Service;
 
+import com.cituccs.studyflow.DTO.RecoverySlotDTO;
 import com.cituccs.studyflow.Entity.BlockNote;
 import com.cituccs.studyflow.Entity.TimeBlock;
 import com.cituccs.studyflow.Repository.BlockNoteRepository;
@@ -8,7 +9,10 @@ import com.cituccs.studyflow.Repository.TimeBlockRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Duration;
 import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -18,6 +22,11 @@ import java.util.Set;
 public class TimeBlockService {
 
     private static final Set<String> VALID_PRIORITIES = Set.of("HIGH", "MED", "LOW", "NONE");
+    private static final List<String> DAYS_ORDER = List.of("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN");
+    private static final LocalTime WAKING_START = LocalTime.of(7, 0);
+    private static final LocalTime WAKING_END = LocalTime.of(22, 0);
+    private static final int STEP_MINUTES = 30;
+    private static final int MAX_RECOVERY_SLOTS = 3;
 
     private final TimeBlockRepository timeBlockRepository;
     private final BlockNoteRepository blockNoteRepository;
@@ -139,6 +148,121 @@ public class TimeBlockService {
             return upper;
         }
         throw new IllegalArgumentException("priorityLevel must be one of: HIGH, MED, LOW, NONE.");
+    }
+
+    // --- RECOVERY SLOTS (Phase 3: "Missed Block" Auto-Recovery) ---
+
+    public List<RecoverySlotDTO> findRecoverySlots(int blockId, String fromDay, LocalTime fromTime) {
+        return findRecoverySlots(blockId, fromDay, fromTime, false);
+    }
+
+    public List<RecoverySlotDTO> findRecoverySlots(int blockId, String fromDay, LocalTime fromTime, boolean sameDayOnly) {
+        TimeBlock target = timeBlockRepository.findById(blockId)
+                .orElseThrow(() -> new IllegalArgumentException("Block not found."));
+
+        Duration duration = Duration.between(target.getStartTime(), target.getEndTime());
+        if (duration.isZero() || duration.isNegative()) {
+            throw new IllegalArgumentException("Target block must have a positive duration.");
+        }
+
+        String normalizedDay = fromDay == null ? "" : fromDay.trim().toUpperCase(Locale.ENGLISH);
+        int startDayIndex = DAYS_ORDER.indexOf(normalizedDay);
+        if (startDayIndex == -1) {
+            throw new IllegalArgumentException("fromDay must be one of: MON, TUE, WED, THU, FRI, SAT, SUN.");
+        }
+
+        LocalTime startCursor = fromTime != null ? fromTime : WAKING_START;
+
+        // All OTHER blocks in the same schedule (covers CLASS, STUDY, PERS, and PERSONAL).
+        List<TimeBlock> otherBlocks = timeBlockRepository.findByScheduleID(target.getScheduleID()).stream()
+                .filter(b -> b.getBlockID() != blockId)
+                .toList();
+
+        List<RecoverySlotDTO> suggestions = new ArrayList<>();
+        int maxDaysToScan = sameDayOnly ? 1 : DAYS_ORDER.size();
+
+        for (int offsets = 0; offsets < maxDaysToScan && suggestions.size() < MAX_RECOVERY_SLOTS; offsets++) {
+            String day = DAYS_ORDER.get((startDayIndex + offsets) % DAYS_ORDER.size());
+
+            List<LocalTime[]> busy = new ArrayList<>();
+            for (TimeBlock b : otherBlocks) {
+                if (day.equalsIgnoreCase(b.getDayOfWeek())) {
+                    busy.add(new LocalTime[]{b.getStartTime(), b.getEndTime()});
+                }
+            }
+
+            List<LocalTime[]> mergedBusy = mergeIntervals(busy);
+
+            int wakingStartMin = WAKING_START.getHour() * 60 + WAKING_START.getMinute();
+            int wakingEndMin = WAKING_END.getHour() * 60 + WAKING_END.getMinute();
+            int durationMin = (int) duration.toMinutes();
+
+            int candidateStartMin;
+            if (offsets == 0) {
+                int cursorMin = startCursor.getHour() * 60 + startCursor.getMinute();
+                int roundMin = ((cursorMin + STEP_MINUTES - 1) / STEP_MINUTES) * STEP_MINUTES;
+                candidateStartMin = Math.max(wakingStartMin, roundMin);
+            } else {
+                candidateStartMin = wakingStartMin;
+            }
+
+            while (candidateStartMin + durationMin <= wakingEndMin && suggestions.size() < MAX_RECOVERY_SLOTS) {
+                int candidateEndMin = candidateStartMin + durationMin;
+                LocalTime candidateStart = LocalTime.of(candidateStartMin / 60, candidateStartMin % 60);
+                LocalTime candidateEnd = LocalTime.of(candidateEndMin / 60, candidateEndMin % 60);
+
+                boolean isSameAsCurrentSlot = day.equalsIgnoreCase(target.getDayOfWeek())
+                        && candidateStart.equals(target.getStartTime());
+
+                boolean hasConflict = false;
+                for (LocalTime[] busySlot : mergedBusy) {
+                    int busyStartMin = busySlot[0].getHour() * 60 + busySlot[0].getMinute();
+                    int busyEndMin = busySlot[1].getHour() * 60 + busySlot[1].getMinute();
+                    if (candidateStartMin < busyEndMin && candidateEndMin > busyStartMin) {
+                        hasConflict = true;
+                        break;
+                    }
+                }
+                if (!isSameAsCurrentSlot && !hasConflict) {
+                    suggestions.add(new RecoverySlotDTO(day, candidateStart, candidateEnd));
+                    if (!sameDayOnly) {
+                        // Spread "Any day" suggestions across different days (1 earliest slot per day).
+                        break;
+                    }
+                    // When browsing one specific day, advance past this slot so suggestions never overlap.
+                    candidateStartMin += durationMin;
+                    continue;
+                }
+                candidateStartMin += STEP_MINUTES;
+            }
+        }
+
+        return suggestions;
+    }
+
+    // Helper for step 2: merge overlapping/touching [start, end] intervals (sorted by start).
+    private List<LocalTime[]> mergeIntervals(List<LocalTime[]> intervals) {
+        if (intervals.isEmpty()) {
+            return List.of();
+        }
+        intervals.sort(Comparator.comparing(a -> a[0]));
+        List<LocalTime[]> merged = new ArrayList<>();
+        LocalTime[] first = intervals.get(0);
+        merged.add(new LocalTime[]{first[0], first[1]});
+
+        for(int i = 1; i < intervals.size(); i++) {
+            LocalTime[] current = intervals.get(i);
+            LocalTime[] last = merged.get(merged.size()-1);
+
+            if(!current[0].isAfter(last[1])) {
+                if(current[1].isAfter(last[1])) {
+                    last[1] = current[1];
+                }
+            } else {
+                merged.add(new LocalTime[]{current[0], current[1]});
+            }
+        }
+        return merged;
     }
 
     // --- BLOCK NOTES (UC-04) ---

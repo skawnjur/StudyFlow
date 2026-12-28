@@ -20,3 +20,11 @@ export function updateBlock(blockId, block) {
 export function deleteBlock(blockId) {
   return request(`/api/blocks/${blockId}`, { method: 'DELETE' })
 }
+
+// GET /api/blocks/{blockId}/recovery-slots?fromDay=THU&fromTime=14:30&sameDayOnly=true
+export function getRecoverySlots(blockId, fromDay, fromTime, sameDayOnly = false) {
+  const params = new URLSearchParams({ fromDay })
+  if (fromTime) params.set('fromTime', fromTime)
+  if (sameDayOnly) params.set('sameDayOnly', 'true')
+  return request(`/api/blocks/${blockId}/recovery-slots?${params.toString()}`)
+}

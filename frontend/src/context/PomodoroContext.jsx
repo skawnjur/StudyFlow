@@ -105,15 +105,26 @@ function computeBlockDurationAndEnd(block) {
   return { durationMinutes: endMin - startMin, endsAt: null }
 }
 
-export function PomodoroProvider({ children }) {
+export function PomodoroProvider({ children, onRescheduleBlock }) {
   const [presetKey, setPresetKeyState] = useState(readSavedPreset)
   const [session, setSession] = useState(readSavedSession)
   const [minimized, setMinimized] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const [completedRecap, setCompletedRecap] = useState(null)
   const [banner, setBanner] = useState(null) // { title, body }
   const [now, setNow] = useState(() => Date.now())
 
   const lastPhaseIndexRef = useRef(null)
   const sessionRef = useRef(session)
+  const rescheduleHandlerRef = useRef(onRescheduleBlock ?? null)
+
+  useEffect(() => {
+    rescheduleHandlerRef.current = onRescheduleBlock ?? rescheduleHandlerRef.current
+  }, [onRescheduleBlock])
+
+  const registerRescheduleHandler = useCallback((fn) => {
+    rescheduleHandlerRef.current = typeof fn === 'function' ? fn : null
+  }, [])
 
   useEffect(() => {
     sessionRef.current = session
@@ -132,8 +143,11 @@ export function PomodoroProvider({ children }) {
     // If a session is currently active, restart its plan cleanly with the newly chosen preset.
     setSession((prev) => {
       if (!prev) return prev
+      const nextIsLite = Boolean(getPreset(valid).isLite)
       let nextDurationMin
-      if (!prev.blockId && !prev.endsAt) {
+      if (nextIsLite) {
+        nextDurationMin = PRESETS['lite-20'].focusMin
+      } else if (!prev.blockId && !prev.endsAt) {
         // Quick session: let createSession use the new preset's full natural cycle.
         nextDurationMin = null
       } else if (prev.endsAt) {
@@ -143,10 +157,10 @@ export function PomodoroProvider({ children }) {
         nextDurationMin = prev.plan.reduce((sum, p) => sum + p.minutes, 0)
       }
       return createSession(
-        { blockID: prev.blockId, title: prev.blockTitle },
+        prev.block ?? { blockID: prev.blockId, title: prev.blockTitle },
         valid,
         nextDurationMin,
-        prev.endsAt,
+        nextIsLite ? null : prev.endsAt,
         ts,
       )
     })
@@ -169,10 +183,24 @@ export function PomodoroProvider({ children }) {
       setMinimized(false)
 
       if (completedSession?.blockId) {
+        // Keep a persistent Post-Session Check-In card open instead of auto-hiding after 6 seconds.
+        setCompletedRecap({
+          blockId: completedSession.blockId,
+          blockTitle: completedSession.blockTitle,
+          block: completedSession.block ?? null,
+          isLite: Boolean(completedSession.isLite),
+          title,
+          baseBody,
+          checklistRecap: '',
+        })
         fetchChecklistRecap(completedSession.blockId).then((recap) => {
+          setCompletedRecap((prev) =>
+            prev && prev.blockId === completedSession.blockId ? { ...prev, checklistRecap: recap } : prev,
+          )
           notifyPhase(title, recap ? `${baseBody} • ${recap}` : baseBody)
         })
       } else {
+        setFocused(false)
         notifyPhase(title, baseBody)
       }
     },
@@ -237,12 +265,77 @@ export function PomodoroProvider({ children }) {
       const { durationMinutes, endsAt } = computeBlockDurationAndEnd(block)
       const started = createSession(block, presetKey, durationMinutes, endsAt, ts)
       lastPhaseIndexRef.current = 0
+      setCompletedRecap(null)
       setSession(started)
       setMinimized(false)
       setNow(ts)
     },
     [presetKey],
   )
+
+  // Starts a 20-minute single-sprint Lite session tied to `block` without modifying the saved block in MySQL.
+  const startLiteSession = useCallback((block) => {
+    unlockAudio()
+    const ts = Date.now()
+    const started = createSession(block, 'lite-20', PRESETS['lite-20'].focusMin, null, ts)
+    lastPhaseIndexRef.current = 0
+    setCompletedRecap(null)
+    setSession(started)
+    setMinimized(false)
+    setNow(ts)
+  }, [])
+
+  const extendSession = useCallback(
+    (minutes = 15) => {
+      const recap = completedRecap
+      if (!recap) return
+      unlockAudio()
+      const ts = Date.now()
+      const safeMinutes = Math.max(1, Number(minutes) || 15)
+      const blockInfo = recap.block ?? { blockID: recap.blockId, title: recap.blockTitle }
+      const base = createSession(blockInfo, '25-5', safeMinutes, null, ts)
+      const extended = {
+        ...base,
+        plan: [{ type: 'FOCUS', label: `Extra Focus +${safeMinutes}m`, minutes: safeMinutes }],
+      }
+      lastPhaseIndexRef.current = 0
+      setCompletedRecap(null)
+      setSession(extended)
+      setMinimized(false)
+      setNow(ts)
+    },
+    [completedRecap],
+  )
+
+  const dismissRecap = useCallback(() => {
+    setCompletedRecap(null)
+    setFocused(false)
+  }, [])
+
+  const requestReschedule = useCallback(
+    (block) => {
+      const target = block ?? completedRecap?.block ?? null
+      setCompletedRecap(null)
+      setFocused(false)
+      if (target && rescheduleHandlerRef.current) {
+        rescheduleHandlerRef.current(target)
+      } else {
+        setBanner({
+          title: 'Reschedule coming in Phase 3',
+          body: 'You can move this block directly on the weekly grid for now.',
+        })
+      }
+    },
+    [completedRecap],
+  )
+
+  const setMinimizedSafe = useCallback((next) => {
+    setMinimized((prev) => {
+      const value = typeof next === 'function' ? next(prev) : Boolean(next)
+      if (value) setFocused(false)
+      return value
+    })
+  }, [])
 
   const togglePause = useCallback(() => {
     const ts = Date.now()
@@ -289,15 +382,16 @@ export function PomodoroProvider({ children }) {
     lastPhaseIndexRef.current = null
     setSession(null)
     setMinimized(false)
+    setFocused(false)
   }, [])
 
   const finishEarly = useCallback(() => {
     if (!session) return
-    lastPhaseIndexRef.current = null
-    notifyPhase('🎉 Finished early!', `All tasks completed for "${session.blockTitle}".`)
-    setSession(null)
-    setMinimized(false)
-  }, [session, notifyPhase])
+    completeSessionWithRecap(session, {
+      title: '🎉 Finished early!',
+      baseBody: `All tasks completed for "${session.blockTitle}".`,
+    })
+  }, [session, completeSessionWithRecap])
 
   const value = useMemo(
     () => ({
@@ -306,10 +400,18 @@ export function PomodoroProvider({ children }) {
       presetKey,
       setPresetKey,
       minimized,
-      setMinimized,
+      setMinimized: setMinimizedSafe,
+      focused,
+      setFocused,
+      completedRecap,
+      dismissRecap,
+      extendSession,
+      requestReschedule,
+      registerRescheduleHandler,
       banner,
       dismissBanner: () => setBanner(null),
       startSession,
+      startLiteSession,
       togglePause,
       skipPhase,
       stopSession,
@@ -321,8 +423,16 @@ export function PomodoroProvider({ children }) {
       presetKey,
       setPresetKey,
       minimized,
+      setMinimizedSafe,
+      focused,
+      completedRecap,
+      dismissRecap,
+      extendSession,
+      requestReschedule,
+      registerRescheduleHandler,
       banner,
       startSession,
+      startLiteSession,
       togglePause,
       skipPhase,
       stopSession,
