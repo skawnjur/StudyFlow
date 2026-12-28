@@ -53,12 +53,17 @@ export default function CapacityMeter({ blocks }) {
   } else if (status === 'tight') {
     statusText = `${formatHours(deltaMinutes)} left`
   } else if (hasTarget && studyGapMinutes > 0) {
-    statusText = `${formatHours(studyGapMinutes)} left`
+    statusText = `${formatHours(recommendedStudyMinutes)} goal`
   } else if (hasTarget) {
     statusText = 'Goal met'
   } else {
     statusText = `${formatHours(deltaMinutes)} left`
   }
+
+  const footerHint =
+    status === 'underplanned' && hasTarget && studyGapMinutes > 0
+      ? `${formatHours(studyGapMinutes)} to goal`
+      : meta.hint
 
   return (
     <section className="capacity-card" aria-label="Weekly study capacity">
@@ -68,7 +73,7 @@ export default function CapacityMeter({ blocks }) {
           <span className={`capacity-badge is-${status}`}>{meta.label}</span>
         </div>
         <div className="capacity-metrics">
-          <strong>{formatHours(studyMinutes)} done</strong> &middot;{' '}
+          <strong>{formatHours(studyMinutes)} planned</strong> &middot;{' '}
           <span className="capacity-pct">{statusText}</span>
         </div>
       </div>
@@ -105,10 +110,14 @@ export default function CapacityMeter({ blocks }) {
       )}
 
       <div className="capacity-foot">
-        <span>
-          Busy: {formatHours(fixedMinutes)} &middot; Free: {formatHours(freeMinutes)}
-        </span>
-        <span className="capacity-hint">{meta.hint}</span>
+        <div className="capacity-stats">
+          <span>Busy: {formatHours(fixedMinutes)}</span>
+          <span aria-hidden="true">&middot;</span>
+          <span>Free: {formatHours(freeMinutes)}</span>
+          <span aria-hidden="true">&middot;</span>
+          <span>Max study: {formatHours(realisticCapacityMinutes)}</span>
+        </div>
+        <span className="capacity-hint">{footerHint}</span>
       </div>
     </section>
   )
