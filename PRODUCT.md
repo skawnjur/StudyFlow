@@ -57,6 +57,27 @@ A unified student workspace that brings weekly classes, study and personal time 
 3. **Ready on both laptop and phone:** Support full-week planning on desktop and fast daily check-ins plus timely alerts on mobile web / installed PWA.
 4. **Stay grounded in real student routines:** Use familiar semester, course-code, room, and day-code conventions (`M W F`, `TTh`) without generic enterprise calendar bloat.
 
+## Visual Direction & Design Constraints
+
+- **Direction:** **Crisp Utility / Focused Instrument** (inspired by Linear and Notion Calendar)—sharp, ultra-minimal, high-contrast workspace built for speed and scannability.
+- **Logo / brand mark:** Keep existing logo and icon assets as-is for now (do not redesign or replace them yet).
+- **Layout density:** Compact-to-balanced vertical rhythm with tight, consistent spacing and hairline `1px` borders so the full `7:00 AM–9:00 PM` weekly timetable fits comfortably on desktop with minimal scrolling.
+- **Color palette (neutral-first light mode; optional dark mode later):**
+  - Canvas: `#FAFAFA` | Surface: `#FFFFFF` | Subtle surface: `#F4F4F5`
+  - Borders: `#E4E4E7` (default), `#D4D4D8` (strong), `#EFEFF1` (gridlines)
+  - Text: `#09090B` (primary), `#27272A` (secondary), `#71717A` (muted)
+  - Brand accent: Crisp indigo `#4F46E5` (soft tint `#EEF2FF`) reserved for primary CTAs, active/selected states, today highlight, and live time indicator.
+  - Block differentiation: Neutral-leaning cards with crisp thin left accent stripes and small tags (`CLASS` slate `#71717A` on `#FFFFFF`, `STUDY` indigo `#4F46E5` on `#F5F6FF`, `PERSONAL`/`PERS` amber `#D97706` on `#FFFFFF`).
+  - Priority accents: Muted semantic colors (`HIGH` `#DC2626`, `MED` `#D97706`, `LOW` `#2563EB`) used sparingly as small dots or compact badges.
+- **Typography:**
+  - UI font: `Inter` (with clean system sans-serif fallback) and tight heading tracking (`-0.02em`).
+  - Technical / numeric text: Monospace (`JetBrains Mono`, `Geist Mono`, or system mono fallback) for course codes, rooms, and timestamps; always use `tabular-nums` so times align cleanly.
+- **Schedule & card style:**
+  - Sharp, modest rounding (`6px` for buttons/blocks, `8px` for panels/cards), flat surfaces with no heavy drop shadows, and `1px` structural borders.
+  - Keep timetable blocks uncluttered at a glance (title, course code, room, time) and use progressive disclosure—checklists, reminders, and edit controls stay inside `BlockDialog` / overlays.
+  - Render `CapacityMeter` as a sleek horizontal telemetry strip with crisp numeric readouts and a target marker; keep the live current-time line clear and understated.
+- **CSS / implementation constraint:** Apply these tokens by updating StudyFlow's existing plain CSS custom properties and stylesheets (`frontend/src/index.css`, `grid.css`, `extras.css`, `pomodoro.css`, etc.) without introducing a CSS framework or `react-router-dom`.
+
 ## Accessibility & Inclusion
 
 - No formal WCAG compliance target is formally established yet.

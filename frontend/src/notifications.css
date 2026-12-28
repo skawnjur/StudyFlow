@@ -8,9 +8,9 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 14px;
+  padding: 12px 14px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: var(--bg);
 }
 
@@ -76,9 +76,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 14px;
+  padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: var(--surface);
 }
 
@@ -134,13 +134,13 @@
 }
 
 .notif-info-box {
-  padding: 12px 14px;
+  padding: 10px 12px;
   border: 1px solid #c7d2fe;
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   background: var(--indigo-soft);
   color: #312e81;
   font-size: 13px;
-  line-height: 1.5;
+  line-height: 1.45;
 }
 
 .notif-info-box strong {
@@ -207,11 +207,11 @@
   align-items: flex-start;
   gap: 12px;
   padding: 12px 14px;
-  border: 1px solid #c7d2fe;
-  border-left: 4px solid var(--indigo);
-  border-radius: 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--indigo);
+  border-radius: var(--radius-md);
   background: var(--surface);
-  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+  box-shadow: 0 8px 24px rgba(9, 9, 11, 0.12);
 }
 
 .toast-icon {

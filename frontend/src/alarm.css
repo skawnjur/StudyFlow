@@ -36,7 +36,7 @@
   flex-direction: column;
   gap: 10px;
   border-color: var(--danger-border);
-  border-left: 4px solid var(--danger);
+  border-left: 3px solid var(--danger);
   animation: alarmPulse 1.5s infinite;
 }
 
@@ -81,14 +81,14 @@
 }
 
 .toast-btn-stop {
-  height: 32px;
-  padding: 0 14px;
+  height: 30px;
+  padding: 0 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--danger);
   color: #fff;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .toast-btn-stop:hover {
@@ -96,10 +96,10 @@
 }
 
 .toast-btn-snooze {
-  height: 32px;
+  height: 30px;
   padding: 0 12px;
   border: 1px solid var(--border-strong);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text-2);
   font-size: 12px;
