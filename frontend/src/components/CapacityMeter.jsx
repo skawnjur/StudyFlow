@@ -1,0 +1,124 @@
+import { useMemo } from 'react'
+import { computeWeeklyCapacity, formatHours } from '../lib/blockUtils'
+
+const STATUS_META = {
+  underplanned: {
+    label: 'Needs Study',
+    hint: 'Add study blocks on your open days.',
+  },
+  healthy: {
+    label: 'Healthy',
+    hint: 'Balanced pace with room to rest.',
+  },
+  tight: {
+    label: 'Tight',
+    hint: 'Near your weekly limit. Protect your breaks.',
+  },
+  overloaded: {
+    label: 'Overloaded',
+    hint: 'Over your safe limit. Trim or move a study block.',
+  },
+}
+
+// Displays live weekly study hours vs. recommended goal and safe weekly max.
+// Expects the FULL week's blocks array (not a category-filtered subset).
+export default function CapacityMeter({ blocks }) {
+  const capacity = useMemo(() => computeWeeklyCapacity(blocks), [blocks])
+  const {
+    fixedMinutes,
+    studyMinutes,
+    freeMinutes,
+    realisticCapacityMinutes,
+    recommendedStudyMinutes = 0,
+    studyGapMinutes = 0,
+    dailyFree = [],
+    deltaMinutes,
+    percent,
+    status,
+  } = capacity
+  const meta = STATUS_META[status] ?? STATUS_META.healthy
+  const barWidth = Math.min(100, percent)
+  const hasTarget = recommendedStudyMinutes > 0
+  const targetPct =
+    hasTarget && realisticCapacityMinutes > 0
+      ? Math.min(100, Math.round((recommendedStudyMinutes / realisticCapacityMinutes) * 100))
+      : null
+  const maxDayFree = dailyFree.reduce((max, d) => Math.max(max, d.freeMinutes), 0)
+  const mostFreeDays =
+    maxDayFree > 0 ? dailyFree.filter((d) => d.freeMinutes === maxDayFree).map((d) => d.label) : []
+
+  let statusText
+  if (status === 'overloaded') {
+    statusText = `${formatHours(Math.abs(deltaMinutes))} over`
+  } else if (status === 'tight') {
+    statusText = `${formatHours(deltaMinutes)} left`
+  } else if (hasTarget && studyGapMinutes > 0) {
+    statusText = `${formatHours(recommendedStudyMinutes)} goal`
+  } else if (hasTarget) {
+    statusText = 'Goal met'
+  } else {
+    statusText = `${formatHours(deltaMinutes)} left`
+  }
+
+  const footerHint =
+    status === 'underplanned' && hasTarget && studyGapMinutes > 0
+      ? `${formatHours(studyGapMinutes)} to goal`
+      : meta.hint
+
+  return (
+    <section className="capacity-card" aria-label="Weekly study capacity">
+      <div className="capacity-head">
+        <div className="capacity-title">
+          <span>Weekly Capacity</span>
+          <span className={`capacity-badge is-${status}`}>{meta.label}</span>
+        </div>
+        <div className="capacity-metrics">
+          <strong>{formatHours(studyMinutes)} planned</strong> &middot;{' '}
+          <span className="capacity-pct">{statusText}</span>
+        </div>
+      </div>
+
+      <div
+        className="capacity-track"
+        role="progressbar"
+        aria-label="Weekly study load percentage"
+        aria-valuenow={barWidth}
+        aria-valuemin={0}
+        aria-valuemax={100}
+      >
+        <div className={`capacity-fill is-${status}`} style={{ width: `${barWidth}%` }} />
+        {targetPct !== null && (
+          <div
+            className="capacity-target"
+            style={{ left: `${targetPct}%` }}
+            title={`Recommended study goal: ${formatHours(recommendedStudyMinutes)}`}
+          />
+        )}
+      </div>
+
+      {mostFreeDays.length > 0 && (
+        <div className="capacity-days" aria-label="Most free days">
+          <span className="capacity-days-label">Most free:</span>
+          <div className="capacity-day-list">
+            {mostFreeDays.map((day) => (
+              <span key={day} className="capacity-day-pill is-best">
+                <b>{day}</b>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="capacity-foot">
+        <div className="capacity-stats">
+          <span>Busy: {formatHours(fixedMinutes)}</span>
+          <span aria-hidden="true">&middot;</span>
+          <span>Free: {formatHours(freeMinutes)}</span>
+          <span aria-hidden="true">&middot;</span>
+          <span>Max study: {formatHours(realisticCapacityMinutes)}</span>
+        </div>
+        <span className="capacity-hint">{footerHint}</span>
+      </div>
+    </section>
+  )
+}
