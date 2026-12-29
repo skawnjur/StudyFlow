@@ -1,7 +1,7 @@
 // Shared constants + helpers for the weekly grid and the block dialog.
 
 export const START_HOUR = 7 // grid starts at 7 AM
-export const END_HOUR = 21 // ...and ends at 9 PM
+export const END_HOUR = 22 // ...and ends at 10 PM (last row is 9 PM – 10 PM)
 export const HOUR_PX = 56 // height of one hour row so 1h blocks fit code + title + time with breathing room
 export const MIN_BLOCK_PX = 24 // minimum visual height so short timed blocks never clip text
 export const QUICK_MAX_MINUTES = 30 // short non-class blocks (<= 30 min) go to the top Quick strip

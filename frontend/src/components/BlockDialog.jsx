@@ -328,7 +328,7 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
           blockDuration(toMinutes(start), toMinutes(end)) <= MAX_OVERNIGHT_MINUTES &&
           isQuickBlock({ blockType: type, startTime: start, endTime: end }) && (
             <p className="muted form-hint">
-              Will appear in the Quick strip above the grid (30 min or less, or outside 7 AM–9 PM).
+              Will appear in the Quick strip above the grid (30 min or less, or outside 7 AM–10 PM).
             </p>
           )}
 

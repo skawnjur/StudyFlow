@@ -182,8 +182,8 @@ export default function ImportVerify({ scheduleId, onClose }) {
                 <label className="imp-f"><span>End</span>
                   <input type="time" className="imp-input" value={c.end} onChange={(e) => setCard(c.key, { end: e.target.value })} /></label>
               </div>
-              {(c.start < '07:00' || c.end > '21:00') && (
-                <p className="imp-warn">This time is outside the grid (7 AM - 9 PM), so it won't show on the calendar.</p>
+              {(c.start < '07:00' || c.end > '22:00') && (
+                <p className="imp-warn">This time is outside the grid (7 AM - 10 PM), so it won't show on the calendar.</p>
               )}
             </div>
           ))}

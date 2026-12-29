@@ -128,7 +128,7 @@
   width: 2px;
   transform: translateX(-1px);
   background: var(--text);
-  box-shadow: 0 0 0 1px #fff;
+  box-shadow: 0 0 0 1px var(--surface);
   pointer-events: none;
 }
 .capacity-fill {
@@ -275,6 +275,9 @@
 }
 
 /* ---------- the grid ---------- */
+.week-swipe-hint {
+  display: none;
+}
 .week-card {
   --time-w: 58px; /* width of the hour-label column */
   background: var(--surface);
@@ -526,10 +529,10 @@
   width: 100%;
   min-width: 0;
   padding: 4px 7px;
-  border: 1px solid color-mix(in srgb, var(--c) 35%, white);
+  border: 1px solid color-mix(in srgb, var(--c) 35%, var(--border));
   border-left: 3px solid var(--c);
   border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--c) 8%, white);
+  background: color-mix(in srgb, var(--c) 12%, var(--surface));
   color: var(--text);
   font-size: 11px;
   line-height: 1.25;
@@ -537,7 +540,7 @@
   cursor: pointer;
 }
 .quick-chip:hover {
-  background: color-mix(in srgb, var(--c) 15%, white);
+  background: color-mix(in srgb, var(--c) 20%, var(--surface));
 }
 
 .time-label {
@@ -558,10 +561,10 @@
   cursor: pointer;
 }
 .day-col:hover {
-  background-color: #f4f4f8;
+  background-color: var(--surface-alt);
 }
 .view-week .day-col.is-today {
-  background-color: color-mix(in srgb, var(--indigo-soft) 45%, white);
+  background-color: color-mix(in srgb, var(--indigo-soft) 45%, var(--surface));
 }
 .now-line {
   position: absolute;
@@ -593,7 +596,7 @@
   border: 1px solid color-mix(in srgb, var(--c) 32%, var(--border));
   border-left: 3px solid var(--c);
   border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--c) 7%, white);
+  background: color-mix(in srgb, var(--c) 10%, var(--surface));
   color: var(--text);
   font-size: 11px;
   line-height: 1.25;
@@ -601,7 +604,7 @@
   cursor: pointer;
 }
 .block:hover {
-  background: color-mix(in srgb, var(--c) 14%, white);
+  background: color-mix(in srgb, var(--c) 18%, var(--surface));
   border-color: color-mix(in srgb, var(--c) 55%, var(--border));
   border-left-color: var(--c);
   z-index: 2;
@@ -662,16 +665,16 @@
   font-weight: 700;
 }
 .pri-HIGH {
-  background: #fef2f2;
-  color: #b91c1c;
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 .pri-MED {
   background: var(--warning-bg);
   color: var(--warning);
 }
 .pri-LOW {
-  background: #eff6ff;
-  color: #1d4ed8;
+  background: var(--info-bg);
+  color: var(--info);
 }
 
 /* ---------- Agenda / List view ---------- */
@@ -732,14 +735,14 @@
   border: 1px solid var(--border);
   border-left: 3px solid var(--c);
   border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--c) 5%, white);
+  background: color-mix(in srgb, var(--c) 8%, var(--surface));
   color: var(--text);
   text-align: left;
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s;
 }
 .agenda-card:hover {
-  background: color-mix(in srgb, var(--c) 11%, white);
+  background: color-mix(in srgb, var(--c) 15%, var(--surface));
   border-color: color-mix(in srgb, var(--c) 40%, var(--border));
   border-left-color: var(--c);
 }
@@ -866,7 +869,7 @@
   color: var(--indigo);
 }
 .btn-block-pomo:hover:not(:disabled) {
-  background: #e0e7ff;
+  background: color-mix(in srgb, var(--indigo) 18%, var(--surface));
   border-color: var(--indigo-border-strong);
 }
 .btn-block-lite {
@@ -878,7 +881,7 @@
 }
 .btn-block-lite:hover:not(:disabled) {
   background: var(--info-soft);
-  border-color: #7dd3fc;
+  border-color: var(--info);
 }
 .btn-block-reschedule {
   width: 100%;
@@ -889,7 +892,7 @@
 }
 .btn-block-reschedule:hover:not(:disabled) {
   background: var(--warning-soft);
-  border-color: #fcd34d;
+  border-color: var(--warning);
 }
 .recovery-intro {
   margin: 0;
@@ -994,6 +997,14 @@
 
 /* ---------- phones ---------- */
 @media (max-width: 720px) {
+  .week-swipe-hint {
+    display: block;
+    margin: 0 0 -6px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--muted);
+    text-align: right;
+  }
   .week-card {
     --time-w: 46px;
   }

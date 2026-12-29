@@ -111,7 +111,7 @@ When signed in, `App.jsx` mounts:
 - **`hooks/useBlocks.js`:** Fetches, adds, edits, and deletes `TimeBlock` rows for the active schedule.
 - **`hooks/useBlockExtras.js`:** Loads and saves checklist notes and reminders inside `BlockDialog` (uses `Promise.allSettled` for safe partial-save retries).
 - **`hooks/useDialogFocus.js`:** Traps `Tab` / `Shift+Tab` inside open modal dialogs and restores focus to the opener on close.
-- **`lib/blockUtils.js`:** Grid constants (`START_HOUR = 7`, `END_HOUR = 21`, `HOUR_PX = 56`, `MIN_BLOCK_PX = 24`, `QUICK_MAX_MINUTES = 30`, `WAKING_HOURS_PER_DAY = 16`, `DAY_WAKING_MINUTES = 960`, `WEEKLY_WAKING_MINUTES = 6720`, `REALISTIC_STUDY_RATIO = 0.6`, `STUDY_MULTIPLIER_BY_PRIORITY`), time helpers (`toMinutes`, `formatTime`, `formatHours`, `minutesToInput`), `isQuickBlock()`, `splitQuickBlocks()`, `gridBounds()`, `layoutDay()` (side-by-side lane placement for overlapping blocks), `normalizeBlockType()` (handles `PERS` + `PERSONAL`), `mergeIntervals()`, `getStudyMultiplier()`, and `computeWeeklyCapacity()` (recommended study target, study gap, `underplanned` status, and `dailyFree` breakdown).
+- **`lib/blockUtils.js`:** Grid constants (`START_HOUR = 7`, `END_HOUR = 22`, `HOUR_PX = 56`, `MIN_BLOCK_PX = 24`, `QUICK_MAX_MINUTES = 30`, `WAKING_HOURS_PER_DAY = 16`, `DAY_WAKING_MINUTES = 960`, `WEEKLY_WAKING_MINUTES = 6720`, `REALISTIC_STUDY_RATIO = 0.6`, `STUDY_MULTIPLIER_BY_PRIORITY`), time helpers (`toMinutes`, `formatTime`, `formatHours`, `minutesToInput`), `isQuickBlock()`, `splitQuickBlocks()`, `gridBounds()`, `layoutDay()` (side-by-side lane placement for overlapping blocks), `normalizeBlockType()` (handles `PERS` + `PERSONAL`), `mergeIntervals()`, `getStudyMultiplier()`, and `computeWeeklyCapacity()` (recommended study target, study gap, `underplanned` status, and `dailyFree` breakdown).
 - **`lib/pomodoro.js`:** Pure timer math with `PRESETS` (`25-5`, `45-10`, and `lite-20`), `buildPlan()`, `createSession()`, timestamp-based `getProgress()`, `canFinishEarly()`, and `formatChecklistRecap()`.
 - **`lib/notifications.js` & `lib/soundAlert.js`:** Browser notification/Web Push subscription helpers and Web Audio chimes/alarm loops.
 
@@ -120,6 +120,7 @@ When signed in, `App.jsx` mounts:
 - **`NotificationContext.jsx`:** Polls active schedule blocks + reminders every 10s (`POLL_INTERVAL_MS = 10_000`), deduplicates via `sessionStorage`, plays persistent sticky alarm loops for exact start/end alerts (`offsetMinutes === 0`), and fetches a checklist recap for `END` alarms.
 - **Browser Storage Keys:**
   - `localStorage['studyflow.user']` — signed-in user object.
+  - `localStorage['studyflow.theme']` — preferred UI theme (`light` or `dark`).
   - `localStorage['studyflow.gridView']` — preferred dashboard view (`day`, `week`, or `list`).
   - `localStorage['studyflow.pomodoroSession']` — active Pomodoro session state (survives reloads).
   - `localStorage['studyflow.pomodoroPreset']` — chosen Pomodoro preset key.
@@ -130,7 +131,7 @@ When signed in, `App.jsx` mounts:
 1. **Recurring weekly template, not dated events:** `TimeBlock` stores `dayOfWeek` + `startTime`/`endTime` with no calendar date or completion status. Moving a block permanently changes every future week; tracking per-week completion or streaks requires either `(blockId, weekKey)` client storage or a new `study_session_log` table.
 2. **`PERSONAL` vs. `PERS` block type mismatch:** Frontend `blockUtils.js` uses `'PERSONAL'`, while backend `ScheduleParserHelper` and `GeminiOcrService` normalize it to `'PERS'`. New logic that inspects block types (filtering, capacity math, conflict scanning) must handle both—or treat any non-`STUDY` block as fixed/busy.
 3. **No backend overlap/conflict validation:** `TimeBlockService` only checks `startTime < endTime`. Overlapping blocks are allowed and rendered side-by-side by `layoutDay()`.
-4. **`isQuickBlock()` trap:** Non-class blocks `<= 30 min` or outside `7:00 AM–9:00 PM` are moved off the main grid into the top Quick strip. Do not shorten a block's saved `endTime` in MySQL for temporary "lite" sessions.
+4. **`isQuickBlock()` trap:** Non-class blocks `<= 30 min` or outside `7:00 AM–10:00 PM` are moved off the main grid into the top Quick strip. Do not shorten a block's saved `endTime` in MySQL for temporary "lite" sessions.
 5. **Existing Pomodoro & checklist engine:** `PomodoroContext` + `PomodoroTimer` already provide block-linked timers, live checklist toggling, and early finish. Extend this system rather than adding a second timer or installing React Router.
 6. **Current auth/CORS & schema baseline:** `UserService` compares `passwordHash` directly without server-side password hashing or JWT sessions, controllers use `@CrossOrigin(origins = "*")`, and JPA uses `ddl-auto=update` (no Flyway/Liquibase migrations yet).
 

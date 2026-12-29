@@ -61,8 +61,8 @@
 }
 
 .notif-badge-muted {
-  background: #e2e8f0;
-  color: #475569;
+  background: var(--surface-alt);
+  color: var(--muted);
 }
 
 .notif-desc {

@@ -56,7 +56,7 @@ function getNowMinutes() {
   return d.getHours() * 60 + d.getMinutes()
 }
 
-// MON-SUN weekly grid (7 AM - 9 PM) for ONE schedule. Click an empty slot to add a block, click a block to edit it.
+// MON-SUN weekly grid (7 AM - 10 PM) for ONE schedule. Click an empty slot to add a block, click a block to edit it.
 // Mount it with key={scheduleId} so switching schedules starts with a clean state.
 export default function WeeklyGrid({ scheduleId, onOpenImport }) {
   const { blocks, loading, error, retry, addBlock, editBlock, removeBlock } = useBlocks(scheduleId)
@@ -387,7 +387,13 @@ export default function WeeklyGrid({ scheduleId, onOpenImport }) {
           })}
         </div>
       ) : (
-        <div className={`week-card view-${view}`}>
+        <>
+          {view === 'week' && (
+            <p className="week-swipe-hint" aria-hidden="true">
+              Swipe days &rarr;
+            </p>
+          )}
+          <div className={`week-card view-${view}`}>
           <div className="week-scroll">
             <div className="week-inner" style={{ '--hour-h': `${HOUR_PX}px`, '--hours': hours.length }}>
               <div className="week-head">
@@ -411,7 +417,7 @@ export default function WeeklyGrid({ scheduleId, onOpenImport }) {
 
               {showQuickStrip && (
                 <div className="quick-row">
-                  <div className="quick-label" title="Short non-class blocks (<= 30 min) or outside 7 AM–9 PM">
+                  <div className="quick-label" title="Short non-class blocks (<= 30 min) or outside 7 AM–10 PM">
                     Quick
                   </div>
                   {DAYS.map((d, i) => (
@@ -533,6 +539,7 @@ export default function WeeklyGrid({ scheduleId, onOpenImport }) {
             </div>
           </div>
         </div>
+        </>
       )}
 
       {dialog && (
