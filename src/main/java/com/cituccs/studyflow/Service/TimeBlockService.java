@@ -9,7 +9,6 @@ import com.cituccs.studyflow.Repository.TimeBlockRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Duration;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -24,7 +23,8 @@ public class TimeBlockService {
     private static final Set<String> VALID_PRIORITIES = Set.of("HIGH", "MED", "LOW", "NONE");
     private static final List<String> DAYS_ORDER = List.of("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN");
     private static final LocalTime WAKING_START = LocalTime.of(7, 0);
-    private static final LocalTime WAKING_END = LocalTime.of(22, 0);
+    private static final LocalTime WAKING_END = LocalTime.of(21, 0);
+    private static final int MINUTES_PER_DAY = 24 * 60;
     private static final int STEP_MINUTES = 30;
     private static final int MAX_RECOVERY_SLOTS = 3;
 
@@ -160,10 +160,18 @@ public class TimeBlockService {
         TimeBlock target = timeBlockRepository.findById(blockId)
                 .orElseThrow(() -> new IllegalArgumentException("Block not found."));
 
-        Duration duration = Duration.between(target.getStartTime(), target.getEndTime());
-        if (duration.isZero() || duration.isNegative()) {
+        if (target.getStartTime() == null || target.getEndTime() == null) {
+            throw new IllegalArgumentException("Target block must have both startTime and endTime.");
+        }
+
+        int targetStartMin = toMinutes(target.getStartTime());
+        int targetEndMin = toMinutes(target.getEndTime());
+        if (targetStartMin == targetEndMin) {
             throw new IllegalArgumentException("Target block must have a positive duration.");
         }
+        int durationMin = targetEndMin <= targetStartMin
+                ? targetEndMin + MINUTES_PER_DAY - targetStartMin
+                : targetEndMin - targetStartMin;
 
         String normalizedDay = fromDay == null ? "" : fromDay.trim().toUpperCase(Locale.ENGLISH);
         int startDayIndex = DAYS_ORDER.indexOf(normalizedDay);
@@ -180,26 +188,37 @@ public class TimeBlockService {
 
         List<RecoverySlotDTO> suggestions = new ArrayList<>();
         int maxDaysToScan = sameDayOnly ? 1 : DAYS_ORDER.size();
+        int wakingStartMin = toMinutes(WAKING_START);
+        int wakingEndMin = toMinutes(WAKING_END);
 
         for (int offsets = 0; offsets < maxDaysToScan && suggestions.size() < MAX_RECOVERY_SLOTS; offsets++) {
-            String day = DAYS_ORDER.get((startDayIndex + offsets) % DAYS_ORDER.size());
+            int dayIndex = (startDayIndex + offsets) % DAYS_ORDER.size();
+            String day = DAYS_ORDER.get(dayIndex);
+            String prevDay = DAYS_ORDER.get((startDayIndex + offsets - 1 + DAYS_ORDER.size()) % DAYS_ORDER.size());
 
-            List<LocalTime[]> busy = new ArrayList<>();
+            List<int[]> busy = new ArrayList<>();
             for (TimeBlock b : otherBlocks) {
+                if (b.getStartTime() == null || b.getEndTime() == null) {
+                    continue;
+                }
+                int bStart = toMinutes(b.getStartTime());
+                int bEnd = toMinutes(b.getEndTime());
+                if (bStart == bEnd) {
+                    continue;
+                }
+                boolean isOvernight = bEnd < bStart;
                 if (day.equalsIgnoreCase(b.getDayOfWeek())) {
-                    busy.add(new LocalTime[]{b.getStartTime(), b.getEndTime()});
+                    busy.add(new int[]{bStart, isOvernight ? MINUTES_PER_DAY : bEnd});
+                } else if (isOvernight && prevDay.equalsIgnoreCase(b.getDayOfWeek()) && bEnd > 0) {
+                    busy.add(new int[]{0, bEnd});
                 }
             }
 
-            List<LocalTime[]> mergedBusy = mergeIntervals(busy);
-
-            int wakingStartMin = WAKING_START.getHour() * 60 + WAKING_START.getMinute();
-            int wakingEndMin = WAKING_END.getHour() * 60 + WAKING_END.getMinute();
-            int durationMin = (int) duration.toMinutes();
+            List<int[]> mergedBusy = mergeIntervals(busy);
 
             int candidateStartMin;
             if (offsets == 0) {
-                int cursorMin = startCursor.getHour() * 60 + startCursor.getMinute();
+                int cursorMin = toMinutes(startCursor);
                 int roundMin = ((cursorMin + STEP_MINUTES - 1) / STEP_MINUTES) * STEP_MINUTES;
                 candidateStartMin = Math.max(wakingStartMin, roundMin);
             } else {
@@ -215,10 +234,8 @@ public class TimeBlockService {
                         && candidateStart.equals(target.getStartTime());
 
                 boolean hasConflict = false;
-                for (LocalTime[] busySlot : mergedBusy) {
-                    int busyStartMin = busySlot[0].getHour() * 60 + busySlot[0].getMinute();
-                    int busyEndMin = busySlot[1].getHour() * 60 + busySlot[1].getMinute();
-                    if (candidateStartMin < busyEndMin && candidateEndMin > busyStartMin) {
+                for (int[] busySlot : mergedBusy) {
+                    if (candidateStartMin < busySlot[1] && candidateEndMin > busySlot[0]) {
                         hasConflict = true;
                         break;
                     }
@@ -240,26 +257,30 @@ public class TimeBlockService {
         return suggestions;
     }
 
-    // Helper for step 2: merge overlapping/touching [start, end] intervals (sorted by start).
-    private List<LocalTime[]> mergeIntervals(List<LocalTime[]> intervals) {
+    private static int toMinutes(LocalTime time) {
+        return time.getHour() * 60 + time.getMinute();
+    }
+
+    // Helper for step 2: merge overlapping/touching [start, end] minute-of-day intervals (sorted by start).
+    private List<int[]> mergeIntervals(List<int[]> intervals) {
         if (intervals.isEmpty()) {
             return List.of();
         }
-        intervals.sort(Comparator.comparing(a -> a[0]));
-        List<LocalTime[]> merged = new ArrayList<>();
-        LocalTime[] first = intervals.get(0);
-        merged.add(new LocalTime[]{first[0], first[1]});
+        intervals.sort(Comparator.comparingInt(a -> a[0]));
+        List<int[]> merged = new ArrayList<>();
+        int[] first = intervals.get(0);
+        merged.add(new int[]{first[0], first[1]});
 
-        for(int i = 1; i < intervals.size(); i++) {
-            LocalTime[] current = intervals.get(i);
-            LocalTime[] last = merged.get(merged.size()-1);
+        for (int i = 1; i < intervals.size(); i++) {
+            int[] current = intervals.get(i);
+            int[] last = merged.get(merged.size() - 1);
 
-            if(!current[0].isAfter(last[1])) {
-                if(current[1].isAfter(last[1])) {
+            if (current[0] <= last[1]) {
+                if (current[1] > last[1]) {
                     last[1] = current[1];
                 }
             } else {
-                merged.add(new LocalTime[]{current[0], current[1]});
+                merged.add(new int[]{current[0], current[1]});
             }
         }
         return merged;

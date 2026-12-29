@@ -161,4 +161,73 @@ class TimeBlockServiceTest {
         assertEquals(LocalTime.of(14, 0), slots.get(2).getStartTime());
         assertEquals(LocalTime.of(16, 0), slots.get(2).getEndTime());
     }
+
+    @Test
+    void findRecoverySlotsSupportsOvernightTargetBlock() {
+        TimeBlock target = makeBlock(1, 10, "STUDY", "MON", 23, 0, 1, 0); // 2h overnight
+        when(timeBlockRepository.findById(1)).thenReturn(Optional.of(target));
+        when(timeBlockRepository.findByScheduleID(10)).thenReturn(List.of(target));
+
+        List<RecoverySlotDTO> slots = timeBlockService.findRecoverySlots(1, "MON", LocalTime.of(7, 0));
+
+        assertEquals(3, slots.size());
+        assertEquals("MON", slots.get(0).getDayOfWeek());
+        assertEquals(LocalTime.of(7, 0), slots.get(0).getStartTime());
+        assertEquals(LocalTime.of(9, 0), slots.get(0).getEndTime());
+    }
+
+    @Test
+    void findRecoverySlotsBlocksSameDayOvernightBusyBlock() {
+        TimeBlock target = makeBlock(1, 10, "STUDY", "MON", 9, 0, 10, 0); // 1h
+        TimeBlock daytime = makeBlock(2, 10, "CLASS", "MON", 7, 0, 19, 30);
+        // Overnight block starting at 20:00 leaves only a 30m gap (19:30-20:00), too short for 1h.
+        TimeBlock overnightBusy = makeBlock(3, 10, "PERSONAL", "MON", 20, 0, 1, 0);
+
+        when(timeBlockRepository.findById(1)).thenReturn(Optional.of(target));
+        when(timeBlockRepository.findByScheduleID(10)).thenReturn(List.of(target, daytime, overnightBusy));
+
+        List<RecoverySlotDTO> slots = timeBlockService.findRecoverySlots(1, "MON", LocalTime.of(7, 0), true);
+
+        assertTrue(slots.isEmpty());
+    }
+
+    @Test
+    void findRecoverySlotsBlocksPreviousDayOvernightBusyBlock() {
+        TimeBlock target = makeBlock(1, 10, "STUDY", "WED", 9, 0, 10, 0); // 1h
+        TimeBlock sunOvernight = makeBlock(2, 10, "PERS", "SUN", 22, 0, 8, 30);
+
+        when(timeBlockRepository.findById(1)).thenReturn(Optional.of(target));
+        when(timeBlockRepository.findByScheduleID(10)).thenReturn(List.of(target, sunOvernight));
+
+        List<RecoverySlotDTO> slots = timeBlockService.findRecoverySlots(1, "MON", LocalTime.of(7, 0), true);
+
+        assertFalse(slots.isEmpty());
+        assertEquals("MON", slots.get(0).getDayOfWeek());
+        assertEquals(LocalTime.of(8, 30), slots.get(0).getStartTime());
+        assertEquals(LocalTime.of(9, 30), slots.get(0).getEndTime());
+    }
+
+    @Test
+    void findRecoverySlotsNeverEndsPastWakingEnd21() {
+        TimeBlock target = makeBlock(1, 10, "STUDY", "FRI", 9, 0, 11, 0); // 2h
+        TimeBlock busyUntil1930 = makeBlock(2, 10, "CLASS", "FRI", 7, 0, 19, 30);
+
+        when(timeBlockRepository.findById(1)).thenReturn(Optional.of(target));
+        when(timeBlockRepository.findByScheduleID(10)).thenReturn(List.of(target, busyUntil1930));
+
+        // 19:30-21:00 is only 90m; previously WAKING_END=22:00 would have suggested 19:30-21:30.
+        List<RecoverySlotDTO> slots = timeBlockService.findRecoverySlots(1, "FRI", LocalTime.of(7, 0), true);
+
+        assertTrue(slots.isEmpty());
+
+        // And with a busy block ending at 19:00, the only valid slot ends right at 21:00.
+        TimeBlock busyUntil1900 = makeBlock(2, 10, "CLASS", "FRI", 7, 0, 19, 0);
+        when(timeBlockRepository.findByScheduleID(10)).thenReturn(List.of(target, busyUntil1900));
+
+        List<RecoverySlotDTO> fitSlots = timeBlockService.findRecoverySlots(1, "FRI", LocalTime.of(7, 0), true);
+
+        assertEquals(1, fitSlots.size());
+        assertEquals(LocalTime.of(19, 0), fitSlots.get(0).getStartTime());
+        assertEquals(LocalTime.of(21, 0), fitSlots.get(0).getEndTime());
+    }
 }

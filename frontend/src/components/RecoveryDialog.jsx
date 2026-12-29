@@ -65,14 +65,26 @@ export default function RecoveryDialog({ block, blocks = [], onMove, onClose }) 
     const isSameSlot =
       customDay === block?.dayOfWeek && startMin === toMinutes(block?.startTime)
 
+    const customDayIdx = DAYS.findIndex(
+      (d) => d.key === String(customDay).toUpperCase(),
+    )
+    const prevDayKey = customDayIdx >= 0 ? DAYS[(customDayIdx + 6) % 7].key : null
+
     const conflict = blocks.find((b) => {
       if (!b || b.blockID === block?.blockID) return false
-      if (String(b.dayOfWeek).toUpperCase() !== String(customDay).toUpperCase()) return false
+      const otherDay = String(b.dayOfWeek).toUpperCase()
+      const targetDay = String(customDay).toUpperCase()
       const otherStart = toMinutes(b.startTime)
       const rawEnd = toMinutes(b.endTime)
       if (Number.isNaN(otherStart) || Number.isNaN(rawEnd)) return false
-      const otherEnd = rawEnd > otherStart ? rawEnd : rawEnd + 24 * 60
-      return startMin < otherEnd && endMin > otherStart
+      if (otherDay === targetDay) {
+        const otherEnd = rawEnd > otherStart ? rawEnd : rawEnd + 24 * 60
+        return startMin < otherEnd && endMin > otherStart
+      }
+      if (prevDayKey && otherDay === prevDayKey && rawEnd <= otherStart && rawEnd > 0) {
+        return startMin < rawEnd && endMin > 0
+      }
+      return false
     })
 
     if (conflict) {
@@ -162,7 +174,7 @@ export default function RecoveryDialog({ block, blocks = [], onMove, onClose }) 
   async function handleCustomSubmit(e) {
     e.preventDefault()
     if (!customCheck.valid || customCheck.endMin === null) return
-    const endTime = customCheck.endMin === 24 * 60 ? '23:59:00' : `${minutesToInput(customCheck.endMin)}:00`
+    const endTime = customCheck.endMin === 24 * 60 ? '00:00:00' : `${minutesToInput(customCheck.endMin)}:00`
     await handleSelect(
       {
         dayOfWeek: customDay,
