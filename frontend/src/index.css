@@ -3,19 +3,41 @@
   --indigo: #4f46e5;
   --indigo-dark: #4338ca;
   --indigo-soft: #eef2ff;
+  --indigo-border: #c7d2fe;
+  --indigo-border-strong: #a5b4fc;
+  --indigo-text: #312e81;
   --bg: #fafafa;
   --surface: #ffffff;
   --surface-alt: #f4f4f5;
   --border: #e4e4e7;
-  --border-strong: #d4d4d8;
+  --border-strong: #8c8c96;
   --grid-line: #efeff1;
   --text: #09090b;
   --text-2: #27272a;
-  --muted: #71717a;
-  --placeholder: #a1a1aa;
-  --danger: #dc2626;
+  --muted: #52525b;
+  --placeholder: #63636c;
+  --danger: #b91c1c;
   --danger-soft: #fef2f2;
   --danger-border: #fecaca;
+  --success: #15803d;
+  --success-fill: #047857;
+  --success-fill-hover: #065f46;
+  --success-soft: #dcfce7;
+  --success-bg: #f0fdf4;
+  --success-border: #bbf7d0;
+  --warning: #b45309;
+  --warning-text: #92400e;
+  --warning-soft: #fef3c7;
+  --warning-bg: #fffbeb;
+  --warning-border: #fde68a;
+  --info: #0369a1;
+  --info-text: #0c4a6e;
+  --info-soft: #e0f2fe;
+  --info-bg: #f0f9ff;
+  --info-border: #bae6fd;
+  --type-class: #71717a;
+  --type-study: #4f46e5;
+  --type-personal: #d97706;
   --sans: 'Inter', -apple-system, BlinkMacSystemFont, system-ui, 'Segoe UI', Roboto, sans-serif;
   --mono: 'JetBrains Mono', 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --radius-sm: 6px;
@@ -262,8 +284,12 @@ button:disabled {
 }
 .auth-footnote {
   font-size: 12px;
-  color: var(--placeholder);
+  color: var(--muted);
   text-align: center;
+}
+.form-hint {
+  margin-top: -6px;
+  font-size: 12px;
 }
 
 .segmented {
@@ -384,7 +410,7 @@ button:disabled {
   background: var(--danger);
 }
 .bell-dot.is-off {
-  background: var(--placeholder);
+  background: var(--muted);
 }
 
 /* ---------- schedule switcher ---------- */
@@ -486,6 +512,11 @@ button:disabled {
   padding: 6px 8px;
   font-size: 13px;
 }
+.confirm-row-stack {
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.35;
+}
 .confirm-actions {
   display: flex;
   gap: 6px;
@@ -496,7 +527,7 @@ button:disabled {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 24px;
+  padding: 10px 20px;
   background: var(--danger-soft);
   border-bottom: 1px solid var(--danger-border);
   color: var(--danger);
@@ -553,8 +584,8 @@ button:disabled {
 .workspace {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 16px 20px;
+  gap: 12px;
+  padding: 12px 20px 20px;
 }
 .workspace h1 {
   font-size: 18px;
@@ -575,6 +606,20 @@ button:disabled {
   font-size: 13px;
 }
 
+/* ---------- tablets & split-screen laptops ---------- */
+@media (min-width: 721px) and (max-width: 1080px) {
+  .topbar-right {
+    gap: 8px;
+  }
+  .user-name {
+    display: none;
+  }
+  .switcher-button {
+    min-width: 150px;
+    max-width: 220px;
+  }
+}
+
 /* ---------- phones (matches the Figma mobile screens) ---------- */
 @media (max-width: 720px) {
   :root {
@@ -587,14 +632,22 @@ button:disabled {
   }
 
   .btn {
-    height: 40px;
+    height: 44px;
+  }
+  .btn-sm {
+    min-height: 44px;
+    padding: 0 12px;
   }
   .btn-lg {
     height: 50px;
   }
   .icon-button {
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 44px;
+  }
+  .link-button {
+    min-height: 44px;
+    padding: 0 6px;
   }
 
   /* Row 1: logo + "+ New Schedule" + bell button.  Row 2: schedule dropdown, full width. */
@@ -612,8 +665,8 @@ button:disabled {
     display: none;
   }
   .btn-bell {
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
   }
   .brand {
     order: 1;
@@ -675,8 +728,16 @@ button:disabled {
     border-radius: 20px 20px 0 0;
     padding: 16px 20px max(24px, env(safe-area-inset-bottom));
   }
+  .dialog-footer {
+    flex-wrap: wrap;
+  }
   .dialog-footer .btn {
     flex: 1;
+  }
+  .dialog-footer .btn-delete {
+    flex: 1 0 100%;
+    order: 3;
+    margin-top: 4px;
   }
   .banner-error {
     padding: 10px 16px;

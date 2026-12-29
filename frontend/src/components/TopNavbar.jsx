@@ -26,13 +26,13 @@ export default function TopNavbar({ children }) {
 
   const bellTitle =
     permission === 'granted' && pushSubscribed
-      ? 'Reminder alerts: Enabled'
+      ? 'Reminder alerts: Alerts on'
       : permission === 'denied'
-        ? 'Reminder alerts: Blocked'
+        ? 'Reminder alerts: Alerts blocked'
         : permission === 'ios-install-required'
           ? 'Reminder alerts: Install app required'
           : permission === 'granted' && vapidConfigured === false
-            ? 'Reminder alerts: In-Tab Only'
+            ? 'Reminder alerts: Tab alerts only'
             : permission === 'granted'
               ? 'Reminder alerts: Not subscribed'
               : 'Reminder alerts'

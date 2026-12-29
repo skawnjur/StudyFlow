@@ -2,6 +2,7 @@ import '../notifications.css'
 import '../alarm.css'
 import { useNotifications } from '../context/NotificationContext'
 import { usePomodoro } from '../context/PomodoroContext'
+import { normalizeBlockType, typeInfo } from '../lib/blockUtils'
 
 function BellIcon() {
   return (
@@ -19,7 +20,7 @@ export default function NotificationToast() {
   if (!toasts.length) return null
 
   return (
-    <div className="toast-stack" role="status" aria-live="polite" aria-label="Reminder notifications">
+    <div className="toast-stack" aria-label="Reminder notifications">
       {toasts.map((toast) => {
         if (toast.sticky) {
           const snoozesLeft = Math.max(0, maxSnoozes - (toast.snoozeCount ?? 0))
@@ -31,7 +32,9 @@ export default function NotificationToast() {
                 </span>
                 <div className="toast-body">
                   <div className="toast-sticky-head">
-                    {toast.blockType && <span className="toast-type-tag">{toast.blockType}</span>}
+                    {toast.blockType && (
+                      <span className="toast-type-tag">{typeInfo(toast.blockType).label}</span>
+                    )}
                     <span className="toast-title">{toast.title}</span>
                   </div>
                   <span className="toast-text">{toast.body}</span>
@@ -56,7 +59,7 @@ export default function NotificationToast() {
                 ) : (
                   <span className="toast-snooze-limit">Max snoozes reached</span>
                 )}
-                {toast.blockType === 'STUDY' && toast.anchor !== 'END' && (
+                {normalizeBlockType(toast.blockType) === 'STUDY' && toast.anchor !== 'END' && (
                   <button
                     type="button"
                     className="toast-btn-snooze"
@@ -80,7 +83,7 @@ export default function NotificationToast() {
         }
 
         return (
-          <div key={toast.id} className="toast-card">
+          <div key={toast.id} className="toast-card" role="status" aria-live="polite">
             <span className="toast-icon" aria-hidden="true">
               <BellIcon />
             </span>

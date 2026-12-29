@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useDialogFocus } from '../hooks/useDialogFocus'
 import { getRecoverySlots } from '../api/blocks'
 import { DAYS, formatTime, minutesToInput, toInputTime, toMinutes } from '../lib/blockUtils'
 
@@ -112,6 +113,9 @@ export default function RecoveryDialog({ block, blocks = [], onMove, onClose }) 
     return { valid: true, endMin, message: '' }
   }, [blocks, block?.blockID, block?.dayOfWeek, block?.startTime, customDay, customStart, durationMin])
 
+  const dialogRef = useRef(null)
+  useDialogFocus(dialogRef)
+
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.key === 'Escape') onClose()
@@ -192,7 +196,7 @@ export default function RecoveryDialog({ block, blocks = [], onMove, onClose }) 
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div className="dialog dialog-scroll" role="dialog" aria-modal="true" aria-labelledby="recovery-dialog-title">
+      <div ref={dialogRef} className="dialog dialog-scroll" role="dialog" aria-modal="true" aria-labelledby="recovery-dialog-title">
         <div className="dialog-header">
           <h2 id="recovery-dialog-title">Reschedule Block</h2>
           <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>

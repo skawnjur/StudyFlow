@@ -2,14 +2,17 @@ import { useEffect, useRef, useState } from 'react'
 import BlockExtras from './BlockExtras'
 import { usePomodoro } from '../context/PomodoroContext'
 import { useBlockExtras } from '../hooks/useBlockExtras'
+import { useDialogFocus } from '../hooks/useDialogFocus'
 import {
   DAYS,
   END_HOUR,
   PRIORITIES,
   START_HOUR,
   SWATCHES,
+  SWATCH_NAMES,
   TYPES,
   blockDuration,
+  isQuickBlock,
   minutesToInput,
   safeColor,
   toInputTime,
@@ -28,31 +31,80 @@ const MAX_OVERNIGHT_MINUTES = 12 * 60 // guard against accidental reversed dayti
 export default function BlockDialog({ block, defaults = { day: 'MON', start: '09:00', end: '10:00' }, onSave, onDelete, onReschedule, onClose }) {
   const editing = Boolean(block)
 
-  const [type, setType] = useState(typeInfo(block?.blockType ?? defaults.type).key)
-  const [code, setCode] = useState(block?.courseCode ?? '')
-  const [title, setTitle] = useState(block?.title ?? '')
-  const [day, setDay] = useState(block?.dayOfWeek ?? defaults.day)
-  const [start, setStart] = useState(block ? toInputTime(block.startTime) : defaults.start)
-  const [end, setEnd] = useState(block ? toInputTime(block.endTime) : defaults.end)
-  const [room, setRoom] = useState(block?.roomLocation ?? '')
-  const [priority, setPriority] = useState(block?.priorityLevel ?? 'MED')
-  const [color, setColor] = useState(safeColor(block?.colorHex, block?.blockType ?? defaults.type))
+  const initType = typeInfo(block?.blockType ?? defaults.type).key
+  const initCode = block?.courseCode ?? ''
+  const initTitle = block?.title ?? ''
+  const initDay = block?.dayOfWeek ?? defaults.day
+  const initStart = block ? toInputTime(block.startTime) : defaults.start
+  const initEnd = block ? toInputTime(block.endTime) : defaults.end
+  const initRoom = block?.roomLocation ?? ''
+  const initPriority = block?.priorityLevel ?? 'MED'
+  const initColor = safeColor(block?.colorHex, block?.blockType ?? defaults.type)
+
+  const [type, setType] = useState(initType)
+  const [code, setCode] = useState(initCode)
+  const [title, setTitle] = useState(initTitle)
+  const [day, setDay] = useState(initDay)
+  const [start, setStart] = useState(initStart)
+  const [end, setEnd] = useState(initEnd)
+  const [room, setRoom] = useState(initRoom)
+  const [priority, setPriority] = useState(initPriority)
+  const [color, setColor] = useState(initColor)
   const [colorPicked, setColorPicked] = useState(Boolean(block?.colorHex)) // stop auto-changing color once the user chose one
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [extrasRetryOnly, setExtrasRetryOnly] = useState(false)
   const firstRef = useRef(null)
+  const dialogRef = useRef(null)
+  const savedBlockIdRef = useRef(block?.blockID ?? null)
   const extras = useBlockExtras(block?.blockID)
   const { startSession, startLiteSession } = usePomodoro()
+  useDialogFocus(dialogRef)
+
+  const fieldsDirty =
+    type !== initType ||
+    code !== initCode ||
+    title !== initTitle ||
+    day !== initDay ||
+    start !== initStart ||
+    end !== initEnd ||
+    room !== initRoom ||
+    priority !== initPriority ||
+    color.toLowerCase() !== initColor.toLowerCase()
+
+  const isDirty = fieldsDirty || extras.dirty
+
+  function requestClose() {
+    if (busy) return
+    if (isDirty) {
+      setConfirmDiscard(true)
+      return
+    }
+    onClose()
+  }
 
   useEffect(() => {
     firstRef.current?.focus()
+  }, [])
+
+  useEffect(() => {
     const onKeyDown = (e) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape') {
+        if (busy) return
+        if (confirmDiscard) {
+          setConfirmDiscard(false)
+        } else if (isDirty) {
+          setConfirmDiscard(true)
+        } else {
+          onClose()
+        }
+      }
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+  }, [busy, confirmDiscard, isDirty, onClose])
 
   const isClass = type === 'CLASS'
 
@@ -77,29 +129,58 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
 
     setBusy(true)
     setError('')
-        try {
-      const saved = await onSave({
-        blockType: type,
-        courseCode: type === 'CLASS' ? code.trim() : '',
-        title: title.trim(),
-        dayOfWeek: day,
-        startTime: `${start}:00`,
-        endTime: `${end}:00`,
-        roomLocation: room.trim(),
-        priorityLevel: priority,
-        colorHex: color,
-        verified: true, // typed in by hand, so no AI verification is needed
-      })
-      try {
-        await extras.save(saved?.blockID ?? block?.blockID)
-      } catch (err) {
-        window.alert(`Block saved, but the checklist/reminders could not be saved: ${err.message}`)
+    try {
+      let targetBlockId = savedBlockIdRef.current
+      if (!extrasRetryOnly) {
+        const saved = await onSave({
+          blockType: type,
+          courseCode: type === 'CLASS' ? code.trim() : '',
+          title: title.trim(),
+          dayOfWeek: day,
+          startTime: `${start}:00`,
+          endTime: `${end}:00`,
+          roomLocation: room.trim(),
+          priorityLevel: priority,
+          colorHex: color,
+          verified: true, // typed in by hand, so no AI verification is needed
+        })
+        targetBlockId = saved?.blockID ?? block?.blockID ?? targetBlockId
+        savedBlockIdRef.current = targetBlockId
       }
-      onClose()
+      try {
+        await extras.save(targetBlockId)
+        setExtrasRetryOnly(false)
+        onClose()
+      } catch (err) {
+        setExtrasRetryOnly(true)
+        setError(`Block saved, but checklist/reminders could not be saved: ${err.message}. Try saving again to retry.`)
+        setBusy(false)
+      }
     } catch (err) {
       setError(err.message)
       setBusy(false)
     }
+  }
+
+  async function handleLaunchPomodoro(lite = false) {
+    if (busy || !block?.blockID) return
+    if (extras.dirty) {
+      setBusy(true)
+      setError('')
+      try {
+        await extras.save(block.blockID)
+      } catch (err) {
+        setError(`Could not save checklist/reminders before starting: ${err.message}`)
+        setBusy(false)
+        return
+      }
+    }
+    if (lite) {
+      startLiteSession(block)
+    } else {
+      startSession(block)
+    }
+    onClose()
   }
 
   async function handleDelete() {
@@ -118,10 +199,11 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
     <div
       className="dialog-backdrop"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose()
+        if (e.target === e.currentTarget) requestClose()
       }}
     >
       <form
+        ref={dialogRef}
         className="dialog dialog-scroll"
         role="dialog"
         aria-modal="true"
@@ -131,16 +213,30 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
       >
         <div className="dialog-header">
           <h2 id="block-dialog-title">{editing ? 'Edit Block' : 'Add Block'}</h2>
-          <button type="button" className="icon-button" aria-label="Close" onClick={onClose}>
+          <button type="button" className="icon-button" aria-label="Close" onClick={requestClose}>
             &times;
           </button>
         </div>
 
+        {extrasRetryOnly && (
+          <p className="muted form-hint">
+            Block already saved — retry below to finish saving checklist items and reminders.
+          </p>
+        )}
+
+        <fieldset disabled={extrasRetryOnly} style={{ border: 0, padding: 0, margin: 0, display: 'contents' }}>
+
         <div className="field">
           <span>Type</span>
-          <div className="segmented">
+          <div className="segmented" role="group" aria-label="Block type">
             {TYPES.map((t) => (
-              <button key={t.key} type="button" className={type === t.key ? 'active' : ''} onClick={() => pickType(t.key)}>
+              <button
+                key={t.key}
+                type="button"
+                className={type === t.key ? 'active' : ''}
+                aria-pressed={type === t.key}
+                onClick={() => pickType(t.key)}
+              >
                 {t.label}
               </button>
             ))}
@@ -216,7 +312,7 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
         </div>
 
         {!isClass && start && end && end < start && (
-          <p className="muted" style={{ marginTop: '-6px', fontSize: '0.85rem' }}>
+          <p className="muted form-hint">
             {end === '00:00'
               ? 'Ends at midnight (12:00 AM).'
               : blockDuration(toMinutes(start), toMinutes(end)) > MAX_OVERNIGHT_MINUTES
@@ -225,6 +321,17 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
           </p>
         )}
 
+        {!isClass &&
+          start &&
+          end &&
+          start !== end &&
+          blockDuration(toMinutes(start), toMinutes(end)) <= MAX_OVERNIGHT_MINUTES &&
+          isQuickBlock({ blockType: type, startTime: start, endTime: end }) && (
+            <p className="muted form-hint">
+              Will appear in the Quick strip above the grid (30 min or less, or outside 7 AM–9 PM).
+            </p>
+          )}
+
         <label className="field">
           <span>Room / Location (optional)</span>
           <input type="text" maxLength={100} placeholder="e.g. NGE 204" value={room} onChange={(e) => setRoom(e.target.value)} />
@@ -232,9 +339,15 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
 
         <div className="field">
           <span>Priority</span>
-          <div className="segmented">
+          <div className="segmented" role="group" aria-label="Priority">
             {PRIORITIES.map((p) => (
-              <button key={p} type="button" className={priority === p ? 'active' : ''} onClick={() => setPriority(p)}>
+              <button
+                key={p}
+                type="button"
+                className={priority === p ? 'active' : ''}
+                aria-pressed={priority === p}
+                onClick={() => setPriority(p)}
+              >
                 {p}
               </button>
             ))}
@@ -244,32 +357,51 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
         <div className="field">
           <span>Color</span>
           <div className="swatches">
-            {SWATCHES.map((c) => (
-              <button
-                key={c}
-                type="button"
-                className={`swatch${color.toLowerCase() === c.toLowerCase() ? ' selected' : ''}`}
-                style={{ background: c }}
-                aria-label={`Color ${c}`}
-                aria-pressed={color.toLowerCase() === c.toLowerCase()}
-                onClick={() => {
-                  setColor(c)
-                  setColorPicked(true)
-                }}
-              />
-            ))}
+            {SWATCHES.map((c) => {
+              const name = SWATCH_NAMES[c.toUpperCase()] ?? c
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  className={`swatch${color.toLowerCase() === c.toLowerCase() ? ' selected' : ''}`}
+                  style={{ background: c }}
+                  title={name}
+                  aria-label={`Color ${name}`}
+                  aria-pressed={color.toLowerCase() === c.toLowerCase()}
+                  onClick={() => {
+                    setColor(c)
+                    setColorPicked(true)
+                  }}
+                />
+              )
+            })}
           </div>
         </div>
-              <BlockExtras extras={extras} />
+        </fieldset>
+        <BlockExtras extras={extras} />
         {error && (
           <p className="form-error" role="alert">
             {error}
           </p>
         )}
 
-        {confirmDelete ? (
+        {confirmDiscard ? (
+          <div className="dialog-footer" role="alert">
+            <span className="confirm-text">
+              {extrasRetryOnly
+                ? 'Block is saved — discard unsaved checklist/reminder changes?'
+                : 'Discard unsaved changes?'}
+            </span>
+            <button type="button" className="btn btn-ghost" onClick={() => setConfirmDiscard(false)}>
+              Keep editing
+            </button>
+            <button type="button" className="btn btn-danger" onClick={onClose}>
+              Discard
+            </button>
+          </div>
+        ) : confirmDelete ? (
           <div className="dialog-footer">
-            <span className="confirm-text">Delete this block?</span>
+            <span className="confirm-text">Delete this recurring block?</span>
             <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => setConfirmDelete(false)}>
               No
             </button>
@@ -281,26 +413,27 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
           <>
             {editing && type === 'STUDY' && (
               <>
+                {isDirty && (
+                  <p className="muted form-hint">
+                    {fieldsDirty
+                      ? 'Save or discard your changes before starting a session or rescheduling.'
+                      : 'Save or discard checklist/reminder changes before rescheduling.'}
+                  </p>
+                )}
                 <div className="block-pomo-actions">
                   <button
                     type="button"
                     className="btn btn-outline btn-block-pomo"
-                    disabled={busy}
-                    onClick={() => {
-                      startSession(block)
-                      onClose()
-                    }}
+                    disabled={busy || fieldsDirty}
+                    onClick={() => handleLaunchPomodoro(false)}
                   >
                     Start Pomodoro
                   </button>
                   <button
                     type="button"
                     className="btn btn-outline btn-block-lite"
-                    disabled={busy}
-                    onClick={() => {
-                      startLiteSession(block)
-                      onClose()
-                    }}
+                    disabled={busy || fieldsDirty}
+                    onClick={() => handleLaunchPomodoro(true)}
                   >
                     Lite Mode (20m)
                   </button>
@@ -309,7 +442,7 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
                   <button
                     type="button"
                     className="btn btn-outline btn-block-reschedule"
-                    disabled={busy}
+                    disabled={busy || isDirty}
                     onClick={() => {
                       onReschedule(block)
                       onClose()
@@ -326,11 +459,11 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
                   Delete
                 </button>
               )}
-              <button type="button" className="btn btn-ghost" onClick={onClose}>
+              <button type="button" className="btn btn-ghost" onClick={requestClose}>
                 Cancel
               </button>
               <button type="submit" className="btn btn-primary" disabled={busy}>
-                {busy ? 'Saving...' : editing ? 'Save Changes' : 'Add Block'}
+                {busy ? 'Saving...' : extrasRetryOnly ? 'Retry saving items' : editing ? 'Save Changes' : 'Add Block'}
               </button>
             </div>
           </>

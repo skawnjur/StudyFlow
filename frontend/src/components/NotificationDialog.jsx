@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import '../notifications.css'
 import { useNotifications } from '../context/NotificationContext'
+import { useDialogFocus } from '../hooks/useDialogFocus'
 
 function getStatusInfo({ permission, pushSubscribed, vapidConfigured, capabilities }) {
   if (permission === 'granted' && pushSubscribed) {
@@ -75,6 +76,8 @@ export default function NotificationDialog() {
   } = useNotifications()
 
   const [feedback, setFeedback] = useState(null) // { ok, message }
+  const dialogRef = useRef(null)
+  useDialogFocus(dialogRef, dialogOpen)
 
   useEffect(() => {
     if (!dialogOpen) return undefined
@@ -125,6 +128,7 @@ export default function NotificationDialog() {
       }}
     >
       <div
+        ref={dialogRef}
         className="dialog dialog-scroll"
         role="dialog"
         aria-modal="true"

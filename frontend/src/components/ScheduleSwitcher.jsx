@@ -7,15 +7,32 @@ export default function ScheduleSwitcher() {
   const [open, setOpen] = useState(false)
   const [confirmId, setConfirmId] = useState(null) // schedule currently asking "Delete?"
   const rootRef = useRef(null)
+  const triggerRef = useRef(null)
 
-  // close on outside click or Escape
+  // close on outside click or Escape; move focus with ArrowUp/ArrowDown
   useEffect(() => {
     if (!open) return undefined
     const onPointerDown = (e) => {
       if (rootRef.current && !rootRef.current.contains(e.target)) setOpen(false)
     }
     const onKeyDown = (e) => {
-      if (e.key === 'Escape') setOpen(false)
+      if (e.key === 'Escape') {
+        if (confirmId !== null) {
+          setConfirmId(null)
+        } else {
+          setOpen(false)
+          triggerRef.current?.focus()
+        }
+        return
+      }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        const items = Array.from(rootRef.current?.querySelectorAll('.switcher-pick') ?? [])
+        if (items.length === 0) return
+        e.preventDefault()
+        const idx = items.indexOf(document.activeElement)
+        const next = e.key === 'ArrowDown' ? (idx + 1) % items.length : (idx - 1 + items.length) % items.length
+        items[next]?.focus()
+      }
     }
     document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('keydown', onKeyDown)
@@ -23,7 +40,7 @@ export default function ScheduleSwitcher() {
       document.removeEventListener('pointerdown', onPointerDown)
       document.removeEventListener('keydown', onKeyDown)
     }
-  }, [open])
+  }, [open, confirmId])
 
   const label = loading
     ? 'Loading...'
@@ -42,10 +59,11 @@ export default function ScheduleSwitcher() {
   return (
     <div className="switcher" ref={rootRef}>
       <button
+        ref={triggerRef}
         type="button"
         className="switcher-button"
-        aria-haspopup="listbox"
         aria-expanded={open}
+        aria-controls="schedule-switcher-menu"
         disabled={loading || schedules.length === 0}
         onClick={toggle}
       >
@@ -54,15 +72,17 @@ export default function ScheduleSwitcher() {
       </button>
 
       {open && (
-        <ul className="switcher-menu" role="listbox" aria-label="Your schedules">
+        <ul id="schedule-switcher-menu" className="switcher-menu" aria-label="Your schedules">
           {schedules.map((s) => {
             const isActive = s.scheduleID === activeSchedule?.scheduleID
             const confirming = confirmId === s.scheduleID
             return (
               <li key={s.scheduleID} className={`switcher-item${isActive ? ' is-active' : ''}`}>
                 {confirming ? (
-                  <div className="confirm-row">
-                    <span>Delete &ldquo;{s.title}&rdquo;?</span>
+                  <div className="confirm-row confirm-row-stack">
+                    <span>
+                      Delete &ldquo;{s.title}&rdquo;? This permanently removes all its blocks, notes, and reminders.
+                    </span>
                     <span className="confirm-actions">
                       <button
                         type="button"
@@ -72,7 +92,7 @@ export default function ScheduleSwitcher() {
                           deleteSchedule(s.scheduleID)
                         }}
                       >
-                        Delete
+                        Delete permanently
                       </button>
                       <button
                         type="button"
@@ -87,8 +107,7 @@ export default function ScheduleSwitcher() {
                   <>
                     <button
                       type="button"
-                      role="option"
-                      aria-selected={isActive}
+                      aria-current={isActive ? 'true' : undefined}
                       className="switcher-pick"
                       onClick={() => pick(s.scheduleID)}
                     >

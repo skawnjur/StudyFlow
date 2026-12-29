@@ -28,20 +28,37 @@ import CapacityMeter from './CapacityMeter'
 import RecoveryDialog from './RecoveryDialog'
 
 const FILTER_OPTIONS = [{ key: 'ALL', label: 'All' }, ...TYPES]
+const VIEW_STORAGE_KEY = 'studyflow.gridView'
 
-// CHANGED: phones start in Day view, desktop starts in Week view (the toggle can switch either way)
-const startView = () => (window.matchMedia('(max-width: 720px)').matches ? 'day' : 'week')
+const hasPriorityBadge = (priorityLevel) => Boolean(priorityLevel && priorityLevel !== 'NONE')
+const isUnverified = (block) => block.verified === false || block.isVerified === false
+
+// Phones start in Day view, desktop starts in Week view (remembering the user's last explicit choice).
+const startView = () => {
+  try {
+    const saved = window.localStorage.getItem(VIEW_STORAGE_KEY)
+    if (saved === 'day' || saved === 'week' || saved === 'list') return saved
+  } catch {
+    // Ignore storage errors (e.g. private browsing)
+  }
+  return window.matchMedia('(max-width: 720px)').matches ? 'day' : 'week'
+}
 
 // CHANGED: Figma shows "Room NGE204" for classes; other block types show the location as typed
 function roomText(block) {
   const room = block.roomLocation?.trim()
   if (!room) return ''
-  return block.blockType === 'CLASS' && !/^room\b/i.test(room) ? `Room ${room}` : room
+  return normalizeBlockType(block.blockType) === 'CLASS' && !/^room\b/i.test(room) ? `Room ${room}` : room
+}
+
+function getNowMinutes() {
+  const d = new Date()
+  return d.getHours() * 60 + d.getMinutes()
 }
 
 // MON-SUN weekly grid (7 AM - 9 PM) for ONE schedule. Click an empty slot to add a block, click a block to edit it.
 // Mount it with key={scheduleId} so switching schedules starts with a clean state.
-export default function WeeklyGrid({ scheduleId }) {
+export default function WeeklyGrid({ scheduleId, onOpenImport }) {
   const { blocks, loading, error, retry, addBlock, editBlock, removeBlock } = useBlocks(scheduleId)
   const { registerRescheduleHandler } = usePomodoro()
   const [dialog, setDialog] = useState(null) // { block } to edit, or { defaults } to add
@@ -56,11 +73,52 @@ export default function WeeklyGrid({ scheduleId }) {
   const [selectedDay, setSelectedDay] = useState(() => currentWeek().todayIndex)
   const [view, setView] = useState(startView) // 'day' | 'week' | 'list'
   const [typeFilter, setTypeFilter] = useState('ALL') // 'ALL' | 'CLASS' | 'STUDY' | 'PERSONAL'
+  const [nowMinutes, setNowMinutes] = useState(getNowMinutes)
 
-  // Refresh "Today" dynamically when returning to the tab (e.g. after crossing midnight).
+  // Remember chosen view across refreshes.
   useEffect(() => {
+    try {
+      window.localStorage.setItem(VIEW_STORAGE_KEY, view)
+    } catch {
+      // Ignore storage errors
+    }
+  }, [view])
+
+  // Keyboard shortcuts: N = add block, D/W/L = switch view, T = jump to Today.
+  useEffect(() => {
+    function handleKeyDown(e) {
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+      const target = e.target
+      const tag = target?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return
+      if (dialog || recoveryBlock || document.querySelector('[role="dialog"][aria-modal="true"]')) return
+
+      const key = e.key.toLowerCase()
+      if (key === 'n') {
+        e.preventDefault()
+        openNew(DAYS[selectedDay].key, 9 * 60)
+      } else if (key === 'd') {
+        setView('day')
+      } else if (key === 'w') {
+        setView('week')
+      } else if (key === 'l') {
+        setView('list')
+      } else if (key === 't') {
+        setSelectedDay(week.todayIndex)
+        setView('day')
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  })
+
+  // Refresh "Today" and the live current-time line every minute and on tab return.
+  useEffect(() => {
+    const tick = () => setNowMinutes(getNowMinutes())
+    const timer = window.setInterval(tick, 60_000)
     function handleVisibilityChange() {
       if (document.visibilityState !== 'visible') return
+      tick()
       const next = currentWeek()
       setWeek((prev) => {
         if (prev.todayIndex === next.todayIndex && prev.rangeLabel === next.rangeLabel) {
@@ -71,7 +129,10 @@ export default function WeeklyGrid({ scheduleId }) {
       })
     }
     document.addEventListener('visibilitychange', handleVisibilityChange)
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
   }, [])
 
   const visibleBlocks = useMemo(
@@ -183,7 +244,13 @@ export default function WeeklyGrid({ scheduleId }) {
         </div>
       </div>
 
-      {!loading && !error && <CapacityMeter blocks={blocks} />}
+      {loading && (
+        <div className="grid-loading" role="status" aria-live="polite">
+          Loading schedule…
+        </div>
+      )}
+
+      {!loading && !error && blocks.length > 0 && <CapacityMeter blocks={blocks} />}
 
       {error && (
         <div className="form-error grid-error" role="alert">
@@ -195,9 +262,34 @@ export default function WeeklyGrid({ scheduleId }) {
       )}
 
       {!loading && !error && blocks.length === 0 && (
-        <p className="grid-hint">
-          This schedule is empty. Click any time slot to add your first class, or use <strong>+ Add Block</strong>.
-        </p>
+        <section className="grid-empty-card" aria-labelledby="empty-week-title">
+          <div className="grid-empty-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 3l2.2 6.3L21 12l-6.8 2.7L12 21l-2.2-6.3L3 12l6.8-2.7z" />
+            </svg>
+          </div>
+          <h2 id="empty-week-title" className="grid-empty-title">
+            Your week is wide open
+          </h2>
+          <p className="muted">
+            Import your class enrollment slip (image, PDF, or text) to fill your timetable in seconds, or add blocks one by one.
+          </p>
+          <div className="grid-empty-actions">
+            {onOpenImport && (
+              <button type="button" className="btn btn-primary" onClick={onOpenImport}>
+                Import Schedule (AI)
+              </button>
+            )}
+            <button
+              type="button"
+              className={`btn ${onOpenImport ? 'btn-outline' : 'btn-primary'}`}
+              onClick={() => openNew(selected.key, 9 * 60)}
+            >
+              + Add First Block
+            </button>
+          </div>
+          <p className="grid-empty-tip">Tip: Click any open time slot below to add a block directly.</p>
+        </section>
       )}
 
       {!loading && !error && blocks.length > 0 && visibleBlocks.length === 0 && (
@@ -241,7 +333,18 @@ export default function WeeklyGrid({ scheduleId }) {
                   <h2>
                     {d.long} <span>{week.dayLabels[idx]}</span>
                   </h2>
-                  {isToday && <span className="agenda-today-pill">Today</span>}
+                  <div className="agenda-head-actions">
+                    {isToday && <span className="agenda-today-pill">Today</span>}
+                    <button
+                      type="button"
+                      className="agenda-add"
+                      aria-label={`Add block on ${d.long}`}
+                      title={`Add block on ${d.long}`}
+                      onClick={() => openNew(d.key, 9 * 60)}
+                    >
+                      +
+                    </button>
+                  </div>
                 </header>
                 <div className="agenda-items">
                   {byDayAll[d.key].map((block) => {
@@ -250,24 +353,30 @@ export default function WeeklyGrid({ scheduleId }) {
                     const timeLabel = formatTimeRange(s, e)
                     const room = roomText(block)
                     const tInfo = typeInfo(block.blockType)
+                    const displayTitle = block.courseCode && block.title ? `${block.courseCode} — ${block.title}` : block.courseCode || block.title
+                    const tip = [displayTitle, room, timeLabel].filter(Boolean).join(' · ')
                     return (
                       <button
                         key={block.blockID}
                         type="button"
                         className="agenda-card"
+                        title={tip}
                         style={{ '--c': safeColor(block.colorHex, block.blockType) }}
                         onClick={() => setDialog({ block })}
                       >
                         <div className="agenda-time">{timeLabel}</div>
                         <div className="agenda-main">
                           <span className="agenda-title">
-                            {block.courseCode && block.title ? `${block.courseCode} — ${block.title}` : block.courseCode || block.title}
+                            {isUnverified(block) && (
+                              <span className="unverified-dot" title="Imported — verify details" aria-label="Unverified import" />
+                            )}
+                            {displayTitle}
                           </span>
                           {room && <span className="agenda-room">{room}</span>}
                         </div>
                         <div className="agenda-badges">
                           <span className="agenda-type">{tInfo.label}</span>
-                          {block.priorityLevel && <span className={`pri pri-${block.priorityLevel}`}>{block.priorityLevel}</span>}
+                          {hasPriorityBadge(block.priorityLevel) && <span className={`pri pri-${block.priorityLevel}`}>{block.priorityLevel}</span>}
                         </div>
                       </button>
                     )
@@ -285,15 +394,26 @@ export default function WeeklyGrid({ scheduleId }) {
                 <div className="head-cell" />
                 {DAYS.map((d, i) => (
                   <div key={d.key} className={`head-cell${i === week.todayIndex ? ' is-today' : ''}`}>
-                    {d.short}
+                    <span>{d.short}</span>
                     <span className="date">{week.dates[i]}</span>
+                    <button
+                      type="button"
+                      className="head-add"
+                      aria-label={`Add block on ${d.long}`}
+                      title={`Add block on ${d.long}`}
+                      onClick={() => openNew(d.key, 9 * 60)}
+                    >
+                      +
+                    </button>
                   </div>
                 ))}
               </div>
 
               {showQuickStrip && (
                 <div className="quick-row">
-                  <div className="quick-label">Note</div>
+                  <div className="quick-label" title="Short non-class blocks (<= 30 min) or outside 7 AM–9 PM">
+                    Quick
+                  </div>
                   {DAYS.map((d, i) => (
                     <div
                       key={d.key}
@@ -316,12 +436,18 @@ export default function WeeklyGrid({ scheduleId }) {
                             type="button"
                             className="quick-chip"
                             title={tip}
+                            aria-label={tip}
                             style={{ '--c': safeColor(block.colorHex, block.blockType) }}
                             onClick={() => setDialog({ block })}
                           >
                             <span className="block-top">
-                              <span className="block-code">{block.courseCode || block.title}</span>
-                              {block.priorityLevel && <span className={`pri pri-${block.priorityLevel}`}>{block.priorityLevel}</span>}
+                              <span className="block-code">
+                                {isUnverified(block) && (
+                                  <span className="unverified-dot" title="Imported — verify details" aria-label="Unverified import" />
+                                )}
+                                {block.courseCode || block.title}
+                              </span>
+                              {hasPriorityBadge(block.priorityLevel) && <span className={`pri pri-${block.priorityLevel}`}>{block.priorityLevel}</span>}
                             </span>
                             {timeLabel && <span className="block-sub">{timeLabel}</span>}
                           </button>
@@ -347,12 +473,21 @@ export default function WeeklyGrid({ scheduleId }) {
                     className={`day-col${i === selectedDay ? ' is-selected' : ''}${i === week.todayIndex ? ' is-today' : ''}`}
                     onClick={(e) => handleColumnClick(e, d.key)}
                   >
+                    {i === week.todayIndex && nowMinutes >= startHour * 60 && nowMinutes <= endHour * 60 && (
+                      <div
+                        className="now-line"
+                        aria-hidden="true"
+                        style={{ top: ((nowMinutes - startHour * 60) / 60) * HOUR_PX }}
+                      >
+                        <span className="now-dot" />
+                      </div>
+                    )}
                     {layoutDay(gridByDay[d.key], startHour, endHour).map(({ block, start, end, lane, lanes }) => {
                       const rawHeight = ((end - start) / 60) * HOUR_PX
                       const height = Math.max(rawHeight, MIN_BLOCK_PX)
                       const room = roomText(block)
-                      // short blocks drop lines so nothing gets cut off (<36px: name only, <58px: name + time)
-                      const size = height < 36 ? ' block-s' : height < 58 ? ' block-m' : ''
+                      // short blocks drop lines so nothing gets cut off (<36px: name only, <68px: name + title + time)
+                      const size = height < 36 ? ' block-s' : height < 68 ? ' block-m' : ''
                       const tip = [block.courseCode, block.title, block.roomLocation].filter(Boolean).join(' \u00b7 ')
                       return (
                         <button
@@ -360,6 +495,7 @@ export default function WeeklyGrid({ scheduleId }) {
                           type="button"
                           className={`block${size}`}
                           title={tip}
+                          aria-label={[tip, formatTimeRange(start, end)].filter(Boolean).join(' \u00b7 ')}
                           style={{
                             '--c': safeColor(block.colorHex, block.blockType),
                             top: ((start - startHour * 60) / 60) * HOUR_PX,
@@ -373,12 +509,20 @@ export default function WeeklyGrid({ scheduleId }) {
                           }}
                         >
                           <span className="block-top">
-                            <span className="block-code">{block.courseCode || block.title}</span>
-                            {block.priorityLevel && <span className={`pri pri-${block.priorityLevel}`}>{block.priorityLevel}</span>}
+                            <span className="block-code">
+                              {isUnverified(block) && (
+                                <span className="unverified-dot" title="Imported — verify details" aria-label="Unverified import" />
+                              )}
+                              {block.courseCode || block.title}
+                            </span>
+                            {hasPriorityBadge(block.priorityLevel) && <span className={`pri pri-${block.priorityLevel}`}>{block.priorityLevel}</span>}
                           </span>
+                          {block.courseCode && block.title && (view === 'day' || height >= 48) && (
+                            <span className="block-sub block-title">{block.title}</span>
+                          )}
                           {room && <span className="block-sub block-room">{room}</span>}
                           <span className="block-sub block-time">
-                            {formatTime(start)} - {formatTime(end)}
+                            {formatTime(start)} – {formatTime(end)}
                           </span>
                         </button>
                       )

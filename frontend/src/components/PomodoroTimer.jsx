@@ -1,13 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import '../pomodoro.css'
 import * as notesApi from '../api/notes'
 import { usePomodoro } from '../context/PomodoroContext'
+import { useDialogFocus } from '../hooks/useDialogFocus'
 import { PRESETS, canFinishEarly, formatMMSS } from '../lib/pomodoro'
 
 const RING_CIRCUMFERENCE = 2 * Math.PI * 52
 
 function PomodoroChecklist({ blockId, onFinishEarly }) {
   const [notes, setNotes] = useState([])
+  const [loadError, setLoadError] = useState('')
+  const [toggleError, setToggleError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     if (!blockId) return undefined
@@ -16,6 +20,7 @@ function PomodoroChecklist({ blockId, onFinishEarly }) {
       .listNotes(blockId)
       .then((list) => {
         if (cancelled || !Array.isArray(list)) return
+        setLoadError('')
         setNotes(
           list.map((x) => ({
             noteID: x.noteID,
@@ -24,15 +29,36 @@ function PomodoroChecklist({ blockId, onFinishEarly }) {
           })),
         )
       })
-      .catch(() => {
-        // Ignore transient load error; checklist stays hidden until available
+      .catch((err) => {
+        if (cancelled) return
+        setLoadError(err?.message || 'Could not load checklist.')
       })
     return () => {
       cancelled = true
     }
-  }, [blockId])
+  }, [blockId, reloadKey])
 
-  if (!blockId || notes.length === 0) return null
+  if (!blockId) return null
+  if (loadError) {
+    return (
+      <div className="pomo-checklist">
+        <div className="pomo-checklist-error" role="alert">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => {
+              setLoadError('')
+              setReloadKey((k) => k + 1)
+            }}
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    )
+  }
+  if (notes.length === 0) return null
 
   const doneCount = notes.filter((n) => n.completed).length
   const readyToFinish = canFinishEarly(notes)
@@ -40,16 +66,18 @@ function PomodoroChecklist({ blockId, onFinishEarly }) {
   async function handleToggle(note) {
     const prevCompleted = note.completed
     const nextCompleted = !prevCompleted
+    setToggleError('')
     setNotes((prev) =>
       prev.map((n) => (n.noteID === note.noteID ? { ...n, completed: nextCompleted } : n)),
     )
     try {
       await notesApi.toggleNote(note.noteID)
-    } catch {
+    } catch (err) {
       // Revert optimistic toggle if the backend request failed so UI stays honest.
       setNotes((prev) =>
         prev.map((n) => (n.noteID === note.noteID ? { ...n, completed: prevCompleted } : n)),
       )
+      setToggleError(err?.message || 'Could not update item. Please try again.')
     }
   }
 
@@ -61,6 +89,11 @@ function PomodoroChecklist({ blockId, onFinishEarly }) {
           {doneCount}/{notes.length} done
         </span>
       </div>
+      {toggleError && (
+        <p className="pomo-checklist-error" role="alert">
+          {toggleError}
+        </p>
+      )}
       <ul>
         {notes.map((n) => (
           <li key={n.noteID}>
@@ -102,6 +135,9 @@ export default function PomodoroTimer() {
     finishEarly,
   } = usePomodoro()
 
+  const [confirmStopFor, setConfirmStopFor] = useState(null)
+  const focusRef = useRef(null)
+
   useEffect(() => {
     if (!focused) return undefined
     const onKeyDown = (e) => {
@@ -111,6 +147,12 @@ export default function PomodoroTimer() {
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [focused, setFocused])
 
+  const sessionToken = session ? `${session.blockId ?? 'quick'}:${session.startedAt ?? ''}` : null
+  const confirmStop = Boolean(sessionToken && confirmStopFor === sessionToken)
+
+  const showOverlay = focused && ((session && progress && !minimized) || completedRecap)
+  useDialogFocus(focusRef, Boolean(showOverlay))
+
   if (!session && !completedRecap && !banner) return null
 
   const activePresetKey = session?.presetKey ?? presetKey
@@ -118,7 +160,6 @@ export default function PomodoroTimer() {
   const isBreak = progress?.phase?.type !== 'FOCUS'
   const clockStr = progress ? formatMMSS(progress.remainingMs) : '00:00'
   const dashOffset = progress ? RING_CIRCUMFERENCE * (1 - progress.ratio) : 0
-  const showOverlay = focused && ((session && progress && !minimized) || completedRecap)
 
   const panelNode =
     session && progress && !minimized ? (
@@ -158,6 +199,7 @@ export default function PomodoroTimer() {
               key={preset.key}
               type="button"
               className={activePresetKey === preset.key ? 'active' : ''}
+              aria-pressed={activePresetKey === preset.key}
               onClick={() => setPresetKey(preset.key)}
             >
               {preset.label}
@@ -179,7 +221,7 @@ export default function PomodoroTimer() {
               cy="60"
               r="52"
               fill="none"
-              stroke={isBreak ? '#4f46e5' : isLite ? '#0ea5e9' : '#10b981'}
+              stroke={isBreak ? '#4f46e5' : isLite ? '#0369a1' : '#047857'}
               strokeWidth="8"
               strokeLinecap="round"
               strokeDasharray={RING_CIRCUMFERENCE.toFixed(2)}
@@ -192,17 +234,36 @@ export default function PomodoroTimer() {
           </div>
         </div>
 
-        <div className="pomo-controls">
-          <button type="button" className="btn btn-primary" onClick={togglePause}>
-            {progress.isPaused ? 'Resume' : 'Pause'}
-          </button>
-          <button type="button" className="btn btn-outline" onClick={skipPhase}>
-            Skip
-          </button>
-          <button type="button" className="btn btn-outline btn-delete" onClick={stopSession}>
-            Stop
-          </button>
-        </div>
+        {confirmStop ? (
+          <div className="pomo-controls-confirm" role="alert">
+            <span className="pomo-confirm-label">End this session?</span>
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => setConfirmStopFor(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              onClick={() => {
+                setConfirmStopFor(null)
+                stopSession()
+              }}
+            >
+              Yes, stop
+            </button>
+          </div>
+        ) : (
+          <div className="pomo-controls">
+            <button type="button" className="btn btn-primary" onClick={togglePause}>
+              {progress.isPaused ? 'Resume' : 'Pause'}
+            </button>
+            <button type="button" className="btn btn-outline" onClick={skipPhase}>
+              Skip
+            </button>
+            <button type="button" className="btn btn-outline btn-delete" onClick={() => setConfirmStopFor(sessionToken)}>
+              Stop
+            </button>
+          </div>
+        )}
 
         <PomodoroChecklist key={session.blockId ?? 'quick'} blockId={session.blockId} onFinishEarly={finishEarly} />
       </section>
@@ -229,7 +290,7 @@ export default function PomodoroTimer() {
         </div>
 
         <div className="pomo-checkin-body">
-          <h3 className="pomo-checkin-title">{completedRecap.title}</h3>
+          <h2 className="pomo-checkin-title">{completedRecap.title}</h2>
           <p className="pomo-checkin-text">{completedRecap.baseBody}</p>
           {completedRecap.checklistRecap && (
             <p className="pomo-checkin-recap">{completedRecap.checklistRecap}</p>
@@ -258,40 +319,49 @@ export default function PomodoroTimer() {
       </section>
     ) : null
 
+  const bannerNode = banner ? (
+    <div className={`pomo-banner${showOverlay ? ' is-focused' : ''}`} role="status" aria-live="polite">
+      <div>
+        <span className="pomo-banner-title">{banner.title}</span>
+        <span className="pomo-banner-body">{banner.body}</span>
+      </div>
+      <button type="button" className="icon-button" aria-label="Dismiss" onClick={dismissBanner}>
+        &times;
+      </button>
+    </div>
+  ) : null
+
   return (
-    <div className="pomo-wrap" aria-live="polite">
-      {banner && !showOverlay && (
-        <div className="pomo-banner" role="status">
-          <div>
-            <span className="pomo-banner-title">{banner.title}</span>
-            <span className="pomo-banner-body">{banner.body}</span>
-          </div>
-          <button type="button" className="icon-button" aria-label="Dismiss" onClick={dismissBanner}>
-            &times;
+    <>
+      <div className="pomo-wrap">
+        {!showOverlay && bannerNode}
+
+        {session && progress && minimized && (
+          <button type="button" className="pomo-pill" onClick={() => setMinimized(false)}>
+            <span>{isBreak ? 'Break' : progress.phase.label}</span>
+            <span className="pomo-pill-time">{clockStr}</span>
+            <span aria-hidden="true">&#9650;</span>
           </button>
-        </div>
-      )}
+        )}
 
-      {session && progress && minimized && (
-        <button type="button" className="pomo-pill" onClick={() => setMinimized(false)}>
-          <span>{isBreak ? 'Break' : progress.phase.label}</span>
-          <span className="pomo-pill-time">{clockStr}</span>
-          <span aria-hidden="true">&#9650;</span>
-        </button>
-      )}
+        {!showOverlay && (panelNode || checkinNode)}
+      </div>
 
-      {showOverlay ? (
+      {showOverlay && (
         <div
+          ref={focusRef}
           className="pomo-focus-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Focus mode timer"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setFocused(false)
           }}
         >
+          {bannerNode}
           {panelNode || checkinNode}
         </div>
-      ) : (
-        panelNode || checkinNode
       )}
-    </div>
+    </>
   )
 }

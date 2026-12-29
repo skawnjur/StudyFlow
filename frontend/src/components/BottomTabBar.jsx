@@ -42,7 +42,7 @@ export default function BottomTabBar({ activeTab = 'week', pomodoroActive = fals
         aria-current={isImport ? 'page' : undefined}
         onClick={onImport}
         disabled={!onImport}
-        title={onImport ? undefined : 'Coming soon'}
+        title={onImport ? undefined : 'Create a schedule first'}
       >
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M12 3l2.2 6.3L21 12l-6.8 2.7L12 21l-2.2-6.3L3 12l6.8-2.7z" />
@@ -50,9 +50,17 @@ export default function BottomTabBar({ activeTab = 'week', pomodoroActive = fals
         <span>Import (AI)</span>
       </button>
 
-      <button type="button" className="tabbar-item" onClick={logout}>
+      <button
+        type="button"
+        className="tabbar-item"
+        onClick={() => {
+          if (window.confirm('Log out of StudyFlow?')) logout()
+        }}
+      >
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M5 12h14M13 6l6 6-6 6" />
+          <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+          <polyline points="16 17 21 12 16 7" />
+          <line x1="21" y1="12" x2="9" y2="12" />
         </svg>
         <span>Logout</span>
       </button>

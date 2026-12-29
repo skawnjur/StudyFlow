@@ -44,7 +44,7 @@ function Shell() {
       {importing && activeSchedule ? (
         <ImportVerify scheduleId={activeSchedule.scheduleID} onClose={() => setImporting(false)} />
       ) : (
-        <DashboardPage />
+        <DashboardPage onOpenImport={openImport} />
       )}
       <BottomTabBar
         activeTab={importing ? 'import' : 'week'}

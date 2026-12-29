@@ -2,7 +2,7 @@
 
 export const START_HOUR = 7 // grid starts at 7 AM
 export const END_HOUR = 21 // ...and ends at 9 PM
-export const HOUR_PX = 40 // height of one hour row // CHANGED: 56 -> 40 to match the Figma row height
+export const HOUR_PX = 56 // height of one hour row so 1h blocks fit code + title + time with breathing room
 export const MIN_BLOCK_PX = 24 // minimum visual height so short timed blocks never clip text
 export const QUICK_MAX_MINUTES = 30 // short non-class blocks (<= 30 min) go to the top Quick strip
 
@@ -16,16 +16,27 @@ export const DAYS = [
   { key: 'SUN', short: 'SUN', long: 'Sunday' },
 ]
 
-// Category -> default color (blue CLASS, green STUDY, purple PERS, like the Figma design)
+// Category -> default color (Crisp Utility palette per PRODUCT.md: slate CLASS, indigo STUDY, amber PERSONAL)
 export const TYPES = [
-  { key: 'CLASS', label: 'Class', color: '#3B82F6' },
-  { key: 'STUDY', label: 'Study', color: '#10B981' },
-  { key: 'PERSONAL', label: 'Personal', color: '#8B5CF6' },
+  { key: 'CLASS', label: 'Class', color: '#71717A' },
+  { key: 'STUDY', label: 'Study', color: '#4F46E5' },
+  { key: 'PERSONAL', label: 'Personal', color: '#D97706' },
 ]
 
 export const PRIORITIES = ['HIGH', 'MED', 'LOW']
 
-export const SWATCHES = ['#3B82F6', '#10B981', '#8B5CF6', '#F59E0B', '#EF4444', '#EC4899', '#14B8A6', '#64748B']
+export const SWATCHES = ['#71717A', '#4F46E5', '#D97706', '#059669', '#3B82F6', '#DC2626', '#EC4899', '#0D9488']
+
+export const SWATCH_NAMES = {
+  '#71717A': 'Slate',
+  '#4F46E5': 'Indigo',
+  '#D97706': 'Amber',
+  '#059669': 'Emerald',
+  '#3B82F6': 'Blue',
+  '#DC2626': 'Red',
+  '#EC4899': 'Pink',
+  '#0D9488': 'Teal',
+}
 
 export function typeInfo(key) {
   const normalized = normalizeBlockType(key)
@@ -74,7 +85,7 @@ export function blockDuration(startMin, endMin) {
 export function formatTimeRange(startMin, endMin) {
   if (Number.isNaN(startMin) || Number.isNaN(endMin)) return ''
   const overnight = endMin < startMin && endMin > 0
-  return `${formatTime(startMin)} - ${formatTime(endMin)}${overnight ? ' (+1d)' : ''}`
+  return `${formatTime(startMin)} – ${formatTime(endMin)}${overnight ? ' (+1d)' : ''}`
 }
 
 export function hourLabel(h) {

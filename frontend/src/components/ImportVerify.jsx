@@ -144,7 +144,7 @@ export default function ImportVerify({ scheduleId, onClose }) {
             value={text} onChange={(e) => setText(e.target.value)} />
         ) : (
           <label className="imp-drop">
-            <input type="file" hidden accept={active.accept} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+            <input type="file" className="sr-only" accept={active.accept} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
             <strong>{file ? file.name : 'Choose a file'}</strong>
             <small>{file ? `${(file.size / 1048576).toFixed(1)} MB · tap to replace` : 'Tap to browse'}</small>
           </label>
