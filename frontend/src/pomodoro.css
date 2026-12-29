@@ -38,6 +38,14 @@
   color: var(--text-2);
 }
 
+.pomo-banner.is-focused {
+  position: fixed;
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 61;
+}
+
 .pomo-pill {
   display: inline-flex;
   align-items: center;

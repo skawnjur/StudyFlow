@@ -258,19 +258,21 @@ export default function PomodoroTimer() {
       </section>
     ) : null
 
+  const bannerNode = banner ? (
+    <div className={`pomo-banner${showOverlay ? ' is-focused' : ''}`} role="status">
+      <div>
+        <span className="pomo-banner-title">{banner.title}</span>
+        <span className="pomo-banner-body">{banner.body}</span>
+      </div>
+      <button type="button" className="icon-button" aria-label="Dismiss" onClick={dismissBanner}>
+        &times;
+      </button>
+    </div>
+  ) : null
+
   return (
     <div className="pomo-wrap" aria-live="polite">
-      {banner && !showOverlay && (
-        <div className="pomo-banner" role="status">
-          <div>
-            <span className="pomo-banner-title">{banner.title}</span>
-            <span className="pomo-banner-body">{banner.body}</span>
-          </div>
-          <button type="button" className="icon-button" aria-label="Dismiss" onClick={dismissBanner}>
-            &times;
-          </button>
-        </div>
-      )}
+      {!showOverlay && bannerNode}
 
       {session && progress && minimized && (
         <button type="button" className="pomo-pill" onClick={() => setMinimized(false)}>
@@ -287,6 +289,7 @@ export default function PomodoroTimer() {
             if (e.target === e.currentTarget) setFocused(false)
           }}
         >
+          {bannerNode}
           {panelNode || checkinNode}
         </div>
       ) : (
