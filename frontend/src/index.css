@@ -374,12 +374,24 @@ button:disabled {
   gap: 12px;
   margin-left: auto;
 }
+.topbar-schedule {
+  display: contents; /* lets desktop keep the single-row navbar flow */
+}
+.btn-new-short {
+  display: none;
+}
 .brand {
   display: flex;
   align-items: center;
   gap: 10px;
   font-size: 18px;
   font-weight: 700;
+  overflow: hidden;
+}
+.brand > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .topbar-divider {
   width: 1px;
@@ -705,7 +717,7 @@ button:disabled {
     padding: 0 6px;
   }
 
-  /* Row 1: logo + "+ New Schedule" + bell button.  Row 2: schedule dropdown, full width. */
+  /* Row 1: logo + StudyFlow + theme + bell.  Row 2: schedule dropdown + "+ New". */
   .topbar {
     padding: max(12px, env(safe-area-inset-top)) 16px 12px;
     gap: 10px;
@@ -730,20 +742,29 @@ button:disabled {
     min-width: 0;
     font-size: 17px;
   }
-  .btn-new {
-    order: 2;
-    padding: 0 12px;
-  }
-  .btn-logout {
-    order: 3;
-    padding: 0 12px;
-  }
   .topbar-right > :not(.user-chip):not(.btn-logout) {
-    order: 3; /* extra buttons from teammates (e.g. Import) sit on row 1 */
+    order: 2; /* theme & bell buttons sit cleanly on row 1 */
   }
-  .switcher {
+  .topbar-schedule {
     order: 4;
     flex: 0 0 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .switcher {
+    flex: 1;
+    min-width: 0;
+  }
+  .btn-new {
+    flex: none;
+    padding: 0 14px;
+  }
+  .btn-new-full {
+    display: none;
+  }
+  .btn-new-short {
+    display: inline;
   }
   .switcher-button {
     width: 100%;
@@ -800,9 +821,4 @@ button:disabled {
   }
 }
 
-/* very narrow phones (360px): keep just the logo mark so the buttons fit */
-@media (max-width: 380px) {
-  .brand > span {
-    display: none;
-  }
-}
+/* StudyFlow fits on 320px phones now that "+ New" lives on row 2 */

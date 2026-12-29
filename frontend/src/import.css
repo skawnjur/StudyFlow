@@ -1,4 +1,9 @@
 .imp { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 680px; margin: 0 auto; text-align: left; }
+.imp-nav-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.imp-back { align-self: flex-start; gap: 6px; border-color: var(--border); }
+.imp-unsaved { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--warning); }
+.imp-leave-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 12px; border: 1px solid var(--warning-border); border-radius: var(--radius-md); background: var(--warning-bg); color: var(--warning-text); font-size: 12px; font-weight: 500; }
+.imp-leave-actions { display: flex; align-items: center; gap: 6px; }
 .imp h1 { font-size: 20px; margin: 0; letter-spacing: -0.02em; }
 .imp h2 { font-size: 14px; margin: 0; }
 .imp-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px; display: flex; flex-direction: column; gap: 12px; }

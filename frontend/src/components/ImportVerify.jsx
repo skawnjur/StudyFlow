@@ -59,11 +59,20 @@ export default function ImportVerify({ scheduleId, onClose }) {
   const [cards, setCards] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [confirmLeave, setConfirmLeave] = useState(false)
 
   const active = TABS.find((t) => t.id === tab)
   const canParse = tab === 'text' ? text.trim() !== '' : !!file
   const visible = cards?.filter((c) => !c.removed) ?? []
   const setCard = (key, patch) => setCards((cs) => cs.map((c) => (c.key === key ? { ...c, ...patch } : c)))
+
+  function handleBack() {
+    if (visible.length > 0 && !confirmLeave) {
+      setConfirmLeave(true)
+      return
+    }
+    onClose()
+  }
 
   async function parse() {
     setParsing(true); setError(''); setCards(null)
@@ -125,7 +134,40 @@ export default function ImportVerify({ scheduleId, onClose }) {
 
   return (
     <main className="workspace imp">
-      <button type="button" className="link-button" onClick={onClose}>&larr; Back to Dashboard</button>
+      <div className="imp-nav-row">
+        <button type="button" className="btn btn-outline btn-sm imp-back" onClick={handleBack}>
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M19 12H5" />
+            <path d="M12 19l-7-7 7-7" />
+          </svg>
+          <span>Back to Dashboard</span>
+        </button>
+        {visible.length > 0 && (
+          <span className="imp-unsaved">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+              <line x1="12" y1="9" x2="12" y2="13" />
+              <line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+            {visible.length} unsaved {visible.length === 1 ? 'class' : 'classes'}
+          </span>
+        )}
+      </div>
+
+      {confirmLeave && visible.length > 0 && (
+        <div className="imp-leave-bar" role="alert">
+          <span>Leave without confirming? Parsed classes won&rsquo;t be added.</span>
+          <div className="imp-leave-actions">
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => setConfirmLeave(false)}>
+              Stay
+            </button>
+            <button type="button" className="btn btn-danger btn-sm" onClick={onClose}>
+              Discard &amp; Leave
+            </button>
+          </div>
+        </div>
+      )}
+
       <h1>Import &amp; Verify Class Schedule</h1>
       <p className="muted">Upload your class load, let AI extract it, then check the details before adding them to your grid.</p>
 

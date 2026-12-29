@@ -1011,9 +1011,30 @@
   .view-week .week-inner {
     min-width: 560px;
   }
+  .grid-toolbar {
+    gap: 10px;
+  }
+  .grid-heading {
+    order: 1;
+    flex: 1;
+    min-width: 0;
+  }
+  .grid-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    line-height: 1.3;
+  }
+  .grid-meta-sep {
+    display: none;
+  }
   .grid-actions {
-    width: 100%;
-    gap: 8px;
+    display: contents; /* lets + Add Block join the heading row while pills span full width below */
+  }
+  .grid-add-btn {
+    order: 2;
+    flex: none;
+    padding: 0 12px;
   }
   .capacity-card {
     padding: 10px 12px;
@@ -1032,13 +1053,24 @@
     gap: 6px;
   }
   .filter-pills {
-    max-width: 100%;
-    overflow-x: auto;
+    order: 3;
+    flex: 0 0 100%;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: 100%;
+  }
+  .view-toggle {
+    order: 4;
+    flex: 0 0 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
   }
   .filter-pills button,
   .view-toggle button {
     height: 44px;
-    padding: 0 12px;
+    padding: 0 8px;
+    text-align: center;
   }
   .swatch {
     width: 44px;

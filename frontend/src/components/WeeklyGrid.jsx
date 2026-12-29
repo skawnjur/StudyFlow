@@ -211,7 +211,15 @@ export default function WeeklyGrid({ scheduleId, onOpenImport }) {
       <div className="grid-toolbar">
         <div className="grid-heading">
           <h1>{view === 'day' ? `${selected.long}, ${week.dayLabels[selectedDay]}` : 'This Week'}</h1>
-          <p className="muted">{view === 'day' ? countText : `${week.rangeLabel} · ${countText}`}</p>
+          {view === 'day' ? (
+            <p className="muted grid-meta">{countText}</p>
+          ) : (
+            <p className="muted grid-meta">
+              <span className="grid-meta-range">{week.rangeLabel}</span>
+              <span className="grid-meta-sep" aria-hidden="true"> &middot; </span>
+              <span className="grid-meta-count">{countText}</span>
+            </p>
+          )}
         </div>
         <div className="grid-actions">
           <div className="filter-pills" role="group" aria-label="Filter by block type">
@@ -238,7 +246,7 @@ export default function WeeklyGrid({ scheduleId, onOpenImport }) {
               List
             </button>
           </div>
-          <button type="button" className="btn btn-primary" onClick={() => openNew(selected.key, 9 * 60)}>
+          <button type="button" className="btn btn-primary grid-add-btn" onClick={() => openNew(selected.key, 9 * 60)}>
             + Add Block
           </button>
         </div>

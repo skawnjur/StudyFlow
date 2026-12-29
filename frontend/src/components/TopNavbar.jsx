@@ -45,10 +45,18 @@ export default function TopNavbar({ theme = 'light', onToggleTheme, children }) 
           <span>StudyFlow</span>
         </div>
         <span className="topbar-divider" aria-hidden="true" />
-        <ScheduleSwitcher />
-        <button type="button" className="btn btn-outline btn-new" onClick={() => setShowNew(true)}>
-          + New Schedule
-        </button>
+        <div className="topbar-schedule">
+          <ScheduleSwitcher />
+          <button
+            type="button"
+            className="btn btn-outline btn-new"
+            aria-label="New schedule"
+            onClick={() => setShowNew(true)}
+          >
+            <span className="btn-new-full">+ New Schedule</span>
+            <span className="btn-new-short">+ New</span>
+          </button>
+        </div>
 
         <div className="topbar-right">
           {children}
