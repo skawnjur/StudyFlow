@@ -90,7 +90,7 @@ function App() {
 
   const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
 
-  if (!user) return <LoginPage />
+  if (!user) return <LoginPage theme={theme} onToggleTheme={toggleTheme} />
   return (
     <ScheduleProvider key={user.userID} userId={user.userID}>
       <NotificationProvider>
