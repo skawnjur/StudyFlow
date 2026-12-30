@@ -5,7 +5,7 @@ Reference snapshot of StudyFlow's current architecture, verified directly from t
 ## 1. System Overview & Tech Stack
 
 - **Frontend (`frontend/`):** React `19.3.1`, Vite `8.4.0`, installable PWA (`frontend/public/manifest.webmanifest`, `frontend/public/sw.js`), plain CSS stylesheets (`App.css`, `index.css`, `grid.css`, `import.css`, `extras.css`, `notifications.css`, `alarm.css`, `pomodoro.css`). **No `react-router-dom`.**
-- **Backend (`src/`):** Spring Boot `4.2.0`, Java `27`, Maven (`pom.xml`), Spring Web MVC, Spring Data JPA, MySQL (`mysql-connector-j`), `nl.martijndwars:web-push` `5.1.2`.
+- **Backend (`src/`):** Spring Boot `4.2.0`, Java `27`, Maven (`pom.xml`), Spring Web MVC, Spring Security (stateless HS256 JWT + BCrypt), Spring Data JPA, MySQL (`mysql-connector-j`), `nl.martijndwars:web-push` `5.1.2`.
 - **API Routing:**
   - Development: Vite proxies `/api` to `http://localhost:8080` (`frontend/vite.config.js`).
   - Production: `frontend/src/api/client.js` prefixes requests with `VITE_API_URL`.
@@ -41,15 +41,16 @@ Hibernate manages schema updates with `spring.jpa.hibernate.ddl-auto=update`.
 
 ## 3. Backend Architecture & Endpoints
 
-Package root: `com.cituccs.studyflow` (`Controller/`, `Service/`, `Repository/`, `Entity/`, `DTO/`).
+Package root: `com.cituccs.studyflow` (`Controller/`, `Service/`, `Repository/`, `Entity/`, `DTO/`, `Security/`).
 
 ### REST API Map
 
 | Controller | Method & Path | Purpose |
 | :--- | :--- | :--- |
-| `HealthController` | `GET /`, `GET /api/health` | Service health check |
-| `UserController` | `POST /api/users/register` | Register a new student account |
-| `UserController` | `POST /api/users/login` | Sign in with email and `passwordHash` field |
+| `HealthController` | `GET /`, `GET /api/health` | Service health check (public) |
+| `UserController` | `POST /api/users/register` | Register a new student account (BCrypt hash + returns `{ token, user }`) |
+| `UserController` | `POST /api/users/login` | Sign in with email and `password` (alias `passwordHash`); returns `{ token, user }` |
+| `UserController` | `GET /api/users/me` | Verify active JWT and return the authenticated user (`401` if invalid/deleted) |
 | `ScheduleController` | `POST /api/users/{userId}/schedules` | Create a new schedule and set it active |
 | `ScheduleController` | `GET /api/users/{userId}/schedules` | List schedules for a user |
 | `ScheduleController` | `PUT /api/schedules/{scheduleId}/activate` | Switch active schedule for the owner |
@@ -119,12 +120,13 @@ When signed in, `App.jsx` mounts:
 
 - **`NotificationContext.jsx`:** Polls active schedule blocks + reminders every 10s (`POLL_INTERVAL_MS = 10_000`), deduplicates via `sessionStorage`, plays persistent sticky alarm loops for exact start/end alerts (`offsetMinutes === 0`), and fetches a checklist recap for `END` alarms.
 - **Browser Storage Keys:**
-  - `localStorage['studyflow.user']` — signed-in user object.
+  - `localStorage['studyflow.token']` — stateless HS256 JWT sent as `Authorization: Bearer <token>` by `api/client.js`.
+  - `localStorage['studyflow.user']` — signed-in user object (validated on mount via `GET /api/users/me`).
   - `localStorage['studyflow.theme']` — preferred UI theme (`light` or `dark`).
   - `localStorage['studyflow.gridView']` — preferred dashboard view (`day`, `week`, or `list`).
-  - `localStorage['studyflow.pomodoroSession']` — active Pomodoro session state (survives reloads).
+  - `localStorage['studyflow.pomodoroSession']` — active Pomodoro session state tagged with `ownerUserId` (cleared on logout).
   - `localStorage['studyflow.pomodoroPreset']` — chosen Pomodoro preset key.
-  - `sessionStorage['studyflow.firedReminders']` — fired reminder dedupe keys (48h cutoff).
+  - `sessionStorage['studyflow.firedReminders']` — fired reminder dedupe keys (48h cutoff, cleared on logout).
 
 ## 5. Known Architectural Constraints & Quirks
 
@@ -133,7 +135,7 @@ When signed in, `App.jsx` mounts:
 3. **No backend overlap/conflict validation:** `TimeBlockService` only checks `startTime < endTime`. Overlapping blocks are allowed and rendered side-by-side by `layoutDay()`.
 4. **`isQuickBlock()` trap:** Non-class blocks `<= 30 min` or outside `7:00 AM–10:00 PM` are moved off the main grid into the top Quick strip. Do not shorten a block's saved `endTime` in MySQL for temporary "lite" sessions.
 5. **Existing Pomodoro & checklist engine:** `PomodoroContext` + `PomodoroTimer` already provide block-linked timers, live checklist toggling, and early finish. Extend this system rather than adding a second timer or installing React Router.
-6. **Current auth/CORS & schema baseline:** `UserService` compares `passwordHash` directly without server-side password hashing or JWT sessions, controllers use `@CrossOrigin(origins = "*")`, and JPA uses `ddl-auto=update` (no Flyway/Liquibase migrations yet).
+6. **Current auth/CORS & schema baseline:** Spring Security enforces stateless HS256 JWT auth (`SecurityConfig`, `JwtService`, `JwtAuthFilter`) configured via `JWT_SECRET` and `JWT_EXPIRATION_HOURS`, `UserService` hashes passwords with `BCryptPasswordEncoder` (with transitional auto-upgrade for legacy plaintext dev accounts), controllers bind explicit Request DTOs and verify ownership via `OwnershipService` (`403` on cross-user access), CORS is centralized via `CORS_ALLOWED_ORIGINS`, and JPA still uses `ddl-auto=update` (no Flyway/Liquibase migrations yet).
 
 ## 6. Pre-Feature Planning Checklist
 

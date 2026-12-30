@@ -2,17 +2,24 @@ package com.cituccs.studyflow.Service;
 
 import com.cituccs.studyflow.Controller.TimeBlockController;
 import com.cituccs.studyflow.Entity.Reminder;
+import com.cituccs.studyflow.Entity.Schedule;
 import com.cituccs.studyflow.Entity.TimeBlock;
+import com.cituccs.studyflow.Entity.User;
 import com.cituccs.studyflow.Repository.BlockNoteRepository;
 import com.cituccs.studyflow.Repository.ReminderRepository;
 import com.cituccs.studyflow.Repository.ScheduleRepository;
 import com.cituccs.studyflow.Repository.TimeBlockRepository;
+import com.cituccs.studyflow.Security.AuthPrincipal;
+import com.cituccs.studyflow.Security.GlobalExceptionHandler;
+import com.cituccs.studyflow.Security.OwnershipService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -122,19 +129,37 @@ class ReminderServiceTest {
 
     @Test
     void timeBlockControllerExposesScheduleRemindersEndpoint() throws Exception {
+        User owner = new User();
+        owner.setUserID(1);
+        Schedule schedule = new Schedule();
+        schedule.setScheduleID(3);
+        schedule.setUser(owner);
+
         Reminder r = new Reminder();
         r.setReminderID(9);
         r.setBlockID(22);
         r.setOffsetMinutes(60);
 
+        when(scheduleRepository.findById(3)).thenReturn(Optional.of(schedule));
         when(reminderRepository.findByScheduleID(3)).thenReturn(List.of(r));
-        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new TimeBlockController(timeBlockService, reminderService)).build();
+        OwnershipService ownershipService = new OwnershipService(
+                scheduleRepository, timeBlockRepository, blockNoteRepository, reminderRepository);
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(
+                        new TimeBlockController(timeBlockService, reminderService, ownershipService))
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
 
-        mockMvc.perform(get("/api/schedules/3/reminders"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].reminderID").value(9))
-                .andExpect(jsonPath("$[0].blockID").value(22))
-                .andExpect(jsonPath("$[0].offsetMinutes").value(60));
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(new AuthPrincipal(1, "student@cit.edu"), null, List.of()));
+        try {
+            mockMvc.perform(get("/api/schedules/3/reminders"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$[0].reminderID").value(9))
+                    .andExpect(jsonPath("$[0].blockID").value(22))
+                    .andExpect(jsonPath("$[0].offsetMinutes").value(60));
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
     }
 
     @Test
