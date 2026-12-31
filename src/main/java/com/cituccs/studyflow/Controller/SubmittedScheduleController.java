@@ -35,9 +35,13 @@ public class SubmittedScheduleController {
             return ResponseEntity.status(404).body(Map.of("error", "Schedule not found"));
         }
         SubmittedSchedule submission = request != null ? request.toEntity() : null;
-        return submittedScheduleService.submitSchedule(scheduleId, submission, replaceExisting)
-                .<ResponseEntity<?>>map(this::toSubmissionResponse)
-                .orElseGet(() -> ResponseEntity.status(404).body(Map.of("error", "Schedule not found")));
+        try {
+            return submittedScheduleService.submitSchedule(scheduleId, submission, replaceExisting)
+                    .<ResponseEntity<?>>map(this::toSubmissionResponse)
+                    .orElseGet(() -> ResponseEntity.status(404).body(Map.of("error", "Schedule not found")));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(Map.of("error", ex.getMessage()));
+        }
     }
 
     // UC-01: Process uploaded image (PNG/JPG/WEBP), PDF, or TXT/CSV schedule in memory

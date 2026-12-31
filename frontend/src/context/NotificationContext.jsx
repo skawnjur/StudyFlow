@@ -441,6 +441,7 @@ export function NotificationProvider({ children }) {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return undefined
 
     function handleSwMessage(event) {
+      if (event.origin && event.origin !== window.location.origin) return
       if (event.data?.type !== 'REMINDER_PUSH') return
       const payload = event.data.payload || {}
       const dedupeKey = extractDedupeKeyFromPayload(payload)

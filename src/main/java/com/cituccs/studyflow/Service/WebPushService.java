@@ -18,7 +18,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
+import java.net.InetAddress;
 import java.net.URI;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.Security;
@@ -29,6 +31,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.NoSuchElementException;
 import java.util.Optional;
 import java.util.Set;
@@ -36,17 +39,36 @@ import java.util.Set;
 @Service
 public class WebPushService {
 
+    @FunctionalInterface
+    public interface HostResolver {
+        InetAddress[] resolve(String host) throws UnknownHostException;
+    }
+
     private static final Logger log = LoggerFactory.getLogger(WebPushService.class);
     private static final int MAX_ENDPOINT_LENGTH = 2048;
     private static final int MAX_P256DH_LENGTH = 512;
     private static final int MAX_AUTH_LENGTH = 256;
     private static final int MAX_USER_AGENT_LENGTH = 512;
 
+    // Allowlisted Web Push provider domains (Chrome/Edge FCM, Firefox AutoPush, Safari/iOS APNs, Windows WNS).
+    private static final Set<String> ALLOWED_EXACT_PUSH_HOSTS = Set.of(
+            "fcm.googleapis.com",
+            "android.googleapis.com",
+            "updates.push.services.mozilla.com",
+            "web.push.apple.com"
+    );
+    private static final List<String> ALLOWED_PUSH_HOST_SUFFIXES = List.of(
+            ".push.services.mozilla.com",
+            ".push.apple.com",
+            ".notify.windows.com"
+    );
+
     private final PushSubscriptionRepository pushSubscriptionRepository;
     private final UserRepository userRepository;
     private final ObjectMapper objectMapper;
     private final String vapidPublicKey;
     private final PushService pushService;
+    private final HostResolver hostResolver;
 
     @Autowired
     public WebPushService(PushSubscriptionRepository pushSubscriptionRepository,
@@ -61,20 +83,33 @@ public class WebPushService {
         this.vapidPublicKey = vapidPublicKey != null ? vapidPublicKey.trim() : "";
         ensureBouncyCastleRegistered();
         this.pushService = initializePushService(this.vapidPublicKey, vapidPrivateKey, vapidSubject);
+        this.hostResolver = InetAddress::getAllByName;
     }
 
-    // Package-private constructor for unit tests injecting a mocked PushService
+    // Constructor for unit tests injecting a mocked PushService (uses deterministic public IP resolver offline)
     public WebPushService(PushSubscriptionRepository pushSubscriptionRepository,
                           UserRepository userRepository,
                           ObjectMapper objectMapper,
                           String vapidPublicKey,
                           PushService pushService) {
+        this(pushSubscriptionRepository, userRepository, objectMapper, vapidPublicKey, pushService,
+                host -> new InetAddress[]{InetAddress.getByAddress(host, new byte[]{(byte) 142, (byte) 250, (byte) 190, 78})});
+    }
+
+    // Constructor for unit tests exercising custom DNS resolution / SSRF scenarios deterministically
+    public WebPushService(PushSubscriptionRepository pushSubscriptionRepository,
+                          UserRepository userRepository,
+                          ObjectMapper objectMapper,
+                          String vapidPublicKey,
+                          PushService pushService,
+                          HostResolver hostResolver) {
         this.pushSubscriptionRepository = pushSubscriptionRepository;
         this.userRepository = userRepository;
         this.objectMapper = objectMapper;
         this.vapidPublicKey = vapidPublicKey != null ? vapidPublicKey.trim() : "";
         ensureBouncyCastleRegistered();
         this.pushService = pushService;
+        this.hostResolver = hostResolver != null ? hostResolver : InetAddress::getAllByName;
     }
 
     public static synchronized void ensureBouncyCastleRegistered() {
@@ -226,6 +261,8 @@ public class WebPushService {
 
             attempted++;
             try {
+                // Re-validate endpoint host and resolved IPs before every outbound push (SSRF / DNS rebinding defense).
+                validatePushEndpoint(subscription.getEndpoint());
                 Notification notification = new Notification(
                         subscription.getEndpoint(),
                         subscription.getP256dh(),
@@ -287,18 +324,7 @@ public class WebPushService {
         }
 
         String endpoint = request.getEndpoint() != null ? request.getEndpoint().trim() : "";
-        if (endpoint.isEmpty() || endpoint.length() > MAX_ENDPOINT_LENGTH) {
-            throw new IllegalArgumentException("A valid push endpoint URL is required.");
-        }
-        URI uri;
-        try {
-            uri = URI.create(endpoint);
-        } catch (IllegalArgumentException ex) {
-            throw new IllegalArgumentException("Push endpoint must be a valid URL.");
-        }
-        if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null || uri.getHost().isBlank()) {
-            throw new IllegalArgumentException("Push endpoint must use HTTPS with a valid host.");
-        }
+        validatePushEndpoint(endpoint);
 
         String p256dh = request.resolveP256dh() != null ? request.resolveP256dh().trim() : "";
         if (p256dh.isEmpty() || p256dh.length() > MAX_P256DH_LENGTH) {
@@ -329,6 +355,93 @@ public class WebPushService {
         }
 
         return new ValidatedSubscription(endpoint, p256dh, auth, timezone, userAgent);
+    }
+
+    void validatePushEndpoint(String endpoint) {
+        if (endpoint == null || endpoint.isBlank() || endpoint.length() > MAX_ENDPOINT_LENGTH) {
+            throw new IllegalArgumentException("A valid push endpoint URL is required.");
+        }
+        URI uri;
+        try {
+            uri = URI.create(endpoint.trim());
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("Push endpoint must be a valid URL.");
+        }
+        if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null || uri.getHost().isBlank()) {
+            throw new IllegalArgumentException("Push endpoint must use HTTPS with a valid host.");
+        }
+        if (uri.getUserInfo() != null) {
+            throw new IllegalArgumentException("Push endpoint must not include embedded credentials.");
+        }
+        if (uri.getPort() != -1 && uri.getPort() != 443) {
+            throw new IllegalArgumentException("Push endpoint must use the default HTTPS port (443).");
+        }
+
+        String normalizedHost = uri.getHost().toLowerCase(Locale.ENGLISH);
+        if (normalizedHost.endsWith(".")) {
+            normalizedHost = normalizedHost.substring(0, normalizedHost.length() - 1);
+        }
+        if (!isAllowedPushHost(normalizedHost)) {
+            throw new IllegalArgumentException("Push endpoint host is not a recognized Web Push service.");
+        }
+
+        InetAddress[] addresses;
+        try {
+            addresses = hostResolver.resolve(normalizedHost);
+        } catch (UnknownHostException ex) {
+            throw new IllegalArgumentException("Push endpoint host could not be resolved.");
+        }
+        if (addresses == null || addresses.length == 0) {
+            throw new IllegalArgumentException("Push endpoint host could not be resolved.");
+        }
+        for (InetAddress address : addresses) {
+            if (isBlockedAddress(address)) {
+                throw new IllegalArgumentException("Push endpoint resolved to a restricted network address.");
+            }
+        }
+    }
+
+    static boolean isAllowedPushHost(String normalizedHost) {
+        if (normalizedHost == null || normalizedHost.isBlank()) {
+            return false;
+        }
+        if (ALLOWED_EXACT_PUSH_HOSTS.contains(normalizedHost)) {
+            return true;
+        }
+        for (String suffix : ALLOWED_PUSH_HOST_SUFFIXES) {
+            if (normalizedHost.endsWith(suffix) && normalizedHost.length() > suffix.length()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean isBlockedAddress(InetAddress address) {
+        if (address == null) {
+            return true;
+        }
+        if (address.isAnyLocalAddress()
+                || address.isLoopbackAddress()
+                || address.isLinkLocalAddress()
+                || address.isSiteLocalAddress()
+                || address.isMulticastAddress()) {
+            return true;
+        }
+        byte[] bytes = address.getAddress();
+        if (bytes.length == 4) {
+            int b0 = bytes[0] & 0xFF;
+            int b1 = bytes[1] & 0xFF;
+            // Block 0.0.0.0/8 ("this network") and 100.64.0.0/10 (Carrier-Grade NAT / internal cloud ranges)
+            if (b0 == 0 || (b0 == 100 && b1 >= 64 && b1 <= 127)) {
+                return true;
+            }
+        } else if (bytes.length == 16) {
+            // Block IPv6 Unique Local Addresses (fc00::/7)
+            if ((bytes[0] & 0xFE) == 0xFC) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private record ValidatedSubscription(String endpoint, String p256dh, String auth, String timezone, String userAgent) {}
