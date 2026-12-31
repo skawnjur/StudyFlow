@@ -1,6 +1,9 @@
 package com.cituccs.studyflow.Controller;
 
+import com.cituccs.studyflow.DTO.SubmittedScheduleRequest;
 import com.cituccs.studyflow.Entity.SubmittedSchedule;
+import com.cituccs.studyflow.Security.OwnershipService;
+import com.cituccs.studyflow.Security.SecurityUtils;
 import com.cituccs.studyflow.Service.SubmittedScheduleService;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -12,23 +15,33 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api")
-@CrossOrigin(origins = "*")
 public class SubmittedScheduleController {
 
     private final SubmittedScheduleService submittedScheduleService;
+    private final OwnershipService ownershipService;
 
-    public SubmittedScheduleController(SubmittedScheduleService submittedScheduleService) {
+    public SubmittedScheduleController(SubmittedScheduleService submittedScheduleService,
+                                       OwnershipService ownershipService) {
         this.submittedScheduleService = submittedScheduleService;
+        this.ownershipService = ownershipService;
     }
 
     // UC-01: Process pasted text schedule via Gemini OCR & save unverified TimeBlocks
     @PostMapping("/schedules/{scheduleId}/submit")
     public ResponseEntity<?> submitSchedule(@PathVariable int scheduleId,
-                                            @RequestBody SubmittedSchedule submission,
+                                            @RequestBody SubmittedScheduleRequest request,
                                             @RequestParam(name = "replaceExisting", defaultValue = "true") boolean replaceExisting) {
-        return submittedScheduleService.submitSchedule(scheduleId, submission, replaceExisting)
-                .<ResponseEntity<?>>map(this::toSubmissionResponse)
-                .orElseGet(() -> ResponseEntity.status(404).body(Map.of("error", "Schedule not found")));
+        if (!ownershipService.verifyScheduleOwnedIfPresent(scheduleId, SecurityUtils.requireCurrentUserId())) {
+            return ResponseEntity.status(404).body(Map.of("error", "Schedule not found"));
+        }
+        SubmittedSchedule submission = request != null ? request.toEntity() : null;
+        try {
+            return submittedScheduleService.submitSchedule(scheduleId, submission, replaceExisting)
+                    .<ResponseEntity<?>>map(this::toSubmissionResponse)
+                    .orElseGet(() -> ResponseEntity.status(404).body(Map.of("error", "Schedule not found")));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(Map.of("error", ex.getMessage()));
+        }
     }
 
     // UC-01: Process uploaded image (PNG/JPG/WEBP), PDF, or TXT/CSV schedule in memory
@@ -36,6 +49,9 @@ public class SubmittedScheduleController {
     public ResponseEntity<?> submitFileSchedule(@PathVariable int scheduleId,
                                                 @RequestParam("file") MultipartFile file,
                                                 @RequestParam(name = "replaceExisting", defaultValue = "true") boolean replaceExisting) {
+        if (!ownershipService.verifyScheduleOwnedIfPresent(scheduleId, SecurityUtils.requireCurrentUserId())) {
+            return ResponseEntity.status(404).body(Map.of("error", "Schedule not found"));
+        }
         try {
             return submittedScheduleService.submitFileSchedule(scheduleId, file, replaceExisting)
                     .<ResponseEntity<?>>map(this::toSubmissionResponse)
@@ -47,8 +63,11 @@ public class SubmittedScheduleController {
 
     // Fetch all past schedule submissions for a given schedule
     @GetMapping("/schedules/{scheduleId}/submissions")
-    public List<SubmittedSchedule> getSubmissions(@PathVariable int scheduleId) {
-        return submittedScheduleService.getSubmissionsBySchedule(scheduleId);
+    public ResponseEntity<List<SubmittedSchedule>> getSubmissions(@PathVariable int scheduleId) {
+        if (!ownershipService.verifyScheduleOwnedIfPresent(scheduleId, SecurityUtils.requireCurrentUserId())) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(submittedScheduleService.getSubmissionsBySchedule(scheduleId));
     }
 
     // Return 422 Unprocessable Entity when AI parsing fails, while still returning the saved record & errorMessage

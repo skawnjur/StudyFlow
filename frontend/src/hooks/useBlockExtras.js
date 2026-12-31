@@ -8,6 +8,9 @@ function normalizeAnchor(raw) {
   return typeof raw === 'string' && raw.trim().toUpperCase() === 'END' ? 'END' : 'START'
 }
 
+const notesSig = (list) => list.map((n) => `${n.noteID ?? 'new'}:${n.content}:${n.completed}`).join('|')
+const remSig = (list) => list.map((r) => `${r.reminderID ?? 'new'}:${r.offsetMinutes}:${r.anchor}`).join('|')
+
 export function useBlockExtras(blockId) {
   const [notes, setNotes] = useState([])
   // TODO(you) — Step 3: Auto-add default reminders for brand-new blocks (!blockId).
@@ -29,7 +32,16 @@ export function useBlockExtras(blockId) {
 
   const [loading, setLoading] = useState(Boolean(blockId))
   const [error, setError] = useState('')
+  const [draft, setDraft] = useState('')
   const orig = useRef({ notes: [], reminders: [] })
+  const [origSigs, setOrigSigs] = useState({ notes: '', reminders: '' })
+
+  const syncOrigSigs = () => {
+    setOrigSigs({
+      notes: notesSig(orig.current.notes),
+      reminders: remSig(orig.current.reminders),
+    })
+  }
 
   useEffect(() => {
     if (!blockId) return
@@ -47,6 +59,7 @@ export function useBlockExtras(blockId) {
           sent: x.sent ?? x.isSent ?? false,
         }))
         orig.current = { notes: ns, reminders: rs }
+        setOrigSigs({ notes: notesSig(ns), reminders: remSig(rs) })
         setNotes(ns)
         setReminders(rs)
         setLoading(false)
@@ -75,34 +88,138 @@ export function useBlockExtras(blockId) {
     )
   const removeReminder = (key) => setReminders((rs) => rs.filter((r) => r.key !== key))
 
-  // Call after the block itself is saved. Sends only what changed.
+  // Call after the block itself is saved. Tracks per-request success so retries never duplicate notes or flip toggles.
   async function save(id) {
     const o = orig.current
-    const keepNotes = new Set(notes.map((n) => n.noteID).filter(Boolean))
-    const keepReminders = new Set(reminders.map((r) => r.reminderID).filter(Boolean))
-    await Promise.all([
-      ...o.notes.filter((n) => !keepNotes.has(n.noteID)).map((n) => api.deleteNote(n.noteID)),
-      ...o.reminders.filter((r) => !keepReminders.has(r.reminderID)).map((r) => api.deleteReminder(r.reminderID)),
-      ...notes.filter((n) => !n.noteID).map((n) => api.addNote(id, n.content, n.completed)),
-      ...notes
-        .filter((n) => n.noteID && o.notes.find((x) => x.noteID === n.noteID)?.completed !== n.completed)
-        .map((n) => api.toggleNote(n.noteID)),
-      ...reminders.filter((r) => !r.reminderID).map((r) => api.addReminder(id, r.offsetMinutes, r.anchor)),
-      ...reminders
-        .filter((r) => {
-          if (!r.reminderID) return false
-          const prev = o.reminders.find((x) => x.reminderID === r.reminderID)
-          return prev?.offsetMinutes !== r.offsetMinutes || prev?.anchor !== r.anchor
+    const pendingDraft = draft.trim()
+    const nextNotes = pendingDraft
+      ? [...notes, { key: tmpKey(), content: pendingDraft, completed: false }]
+      : [...notes]
+    if (pendingDraft) {
+      setNotes(nextNotes)
+      setDraft('')
+    }
+    const nextReminders = [...reminders]
+    const keepNotes = new Set(nextNotes.map((n) => n.noteID).filter(Boolean))
+    const keepReminders = new Set(nextReminders.map((r) => r.reminderID).filter(Boolean))
+
+    const tasks = []
+
+    for (const n of o.notes) {
+      if (!keepNotes.has(n.noteID)) {
+        tasks.push({
+          run: () => api.deleteNote(n.noteID),
+          onSuccess: () => {
+            orig.current = { ...orig.current, notes: orig.current.notes.filter((x) => x.noteID !== n.noteID) }
+          },
         })
-        .map((r) => api.updateReminder(r.reminderID, r.offsetMinutes, r.anchor)),
-    ])
+      }
+    }
+    for (const r of o.reminders) {
+      if (!keepReminders.has(r.reminderID)) {
+        tasks.push({
+          run: () => api.deleteReminder(r.reminderID),
+          onSuccess: () => {
+            orig.current = {
+              ...orig.current,
+              reminders: orig.current.reminders.filter((x) => x.reminderID !== r.reminderID),
+            }
+          },
+        })
+      }
+    }
+    for (const n of nextNotes) {
+      if (!n.noteID) {
+        tasks.push({
+          run: () => api.addNote(id, n.content, n.completed),
+          onSuccess: (created) => {
+            const real = {
+              key: created?.noteID ?? n.key,
+              noteID: created?.noteID,
+              content: n.content,
+              completed: n.completed,
+            }
+            if (real.noteID) {
+              orig.current = { ...orig.current, notes: [...orig.current.notes, real] }
+              setNotes((curr) => curr.map((item) => (item.key === n.key ? real : item)))
+            }
+          },
+        })
+      } else if (o.notes.find((x) => x.noteID === n.noteID)?.completed !== n.completed) {
+        tasks.push({
+          run: () => api.toggleNote(n.noteID),
+          onSuccess: () => {
+            orig.current = {
+              ...orig.current,
+              notes: orig.current.notes.map((x) => (x.noteID === n.noteID ? { ...x, completed: n.completed } : x)),
+            }
+          },
+        })
+      }
+    }
+    for (const r of nextReminders) {
+      if (!r.reminderID) {
+        tasks.push({
+          run: () => api.addReminder(id, r.offsetMinutes, r.anchor),
+          onSuccess: (created) => {
+            const real = {
+              key: created?.reminderID ?? r.key,
+              reminderID: created?.reminderID,
+              offsetMinutes: r.offsetMinutes,
+              anchor: r.anchor,
+              sent: false,
+            }
+            if (real.reminderID) {
+              orig.current = { ...orig.current, reminders: [...orig.current.reminders, real] }
+              setReminders((curr) => curr.map((item) => (item.key === r.key ? real : item)))
+            }
+          },
+        })
+      } else {
+        const prev = o.reminders.find((x) => x.reminderID === r.reminderID)
+        if (prev?.offsetMinutes !== r.offsetMinutes || prev?.anchor !== r.anchor) {
+          tasks.push({
+            run: () => api.updateReminder(r.reminderID, r.offsetMinutes, r.anchor),
+            onSuccess: () => {
+              orig.current = {
+                ...orig.current,
+                reminders: orig.current.reminders.map((x) =>
+                  x.reminderID === r.reminderID ? { ...x, offsetMinutes: r.offsetMinutes, anchor: r.anchor, sent: false } : x,
+                ),
+              }
+            },
+          })
+        }
+      }
+    }
+
+    const results = await Promise.allSettled(tasks.map((t) => t.run()))
+    let firstError = null
+    results.forEach((res, i) => {
+      if (res.status === 'fulfilled') {
+        tasks[i].onSuccess(res.value)
+      } else if (!firstError) {
+        firstError = res.reason
+      }
+    })
+    syncOrigSigs()
+    if (firstError) throw firstError
   }
+
+  const currNotesSig = notesSig(notes)
+  const currRemSig = remSig(reminders)
+  const extrasDirty =
+    Boolean(draft.trim()) ||
+    (blockId ? origSigs.notes !== currNotesSig || origSigs.reminders !== currRemSig : notes.length > 0)
 
   return {
     notes,
     reminders,
     loading,
     error,
+    draft,
+    setDraft,
+    dirty: extrasDirty,
     addNote,
     toggleNote,
     removeNote,

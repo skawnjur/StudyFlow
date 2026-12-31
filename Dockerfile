@@ -11,11 +11,15 @@ RUN sed -i 's/\r$//' mvnw && chmod +x mvnw && ./mvnw dependency:go-offline -B
 COPY src src
 RUN ./mvnw clean package -DskipTests -B
 
-# Stage 2: Lightweight Java 27 JRE runtime image
+# Stage 2: Lightweight Java 27 JRE runtime image running as non-root user
 FROM eclipse-temurin:27-jre
 WORKDIR /app
 
-COPY --from=build /app/target/*.jar app.jar
+RUN groupadd --system studyflow && useradd --system --gid studyflow --no-create-home studyflow
+
+COPY --from=build --chown=studyflow:studyflow /app/target/*.jar app.jar
+
+USER studyflow
 
 EXPOSE 8080
 

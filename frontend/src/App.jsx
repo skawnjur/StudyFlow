@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useAuth } from './context/AuthContext'
 import { ScheduleProvider, useSchedules } from './context/ScheduleContext'
 import { NotificationProvider } from './context/NotificationContext'
@@ -12,8 +12,20 @@ import NotificationDialog from './components/NotificationDialog'
 import NotificationToast from './components/NotificationToast'
 import PomodoroTimer from './components/PomodoroTimer'
 
+const THEME_STORAGE_KEY = 'studyflow.theme'
+
+function getInitialTheme() {
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY)
+    if (saved === 'light' || saved === 'dark') return saved
+  } catch {
+    // Ignore storage errors
+  }
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+}
+
 // Lives inside ScheduleProvider so it can read the selected schedule.
-function Shell() {
+function Shell({ theme, onToggleTheme }) {
   const { activeSchedule } = useSchedules()
   const { session, minimized, setMinimized, startSession } = usePomodoro()
   const [importing, setImporting] = useState(false)
@@ -29,7 +41,7 @@ function Shell() {
 
   return (
     <>
-      <TopNavbar>
+      <TopNavbar theme={theme} onToggleTheme={onToggleTheme}>
         <button
           type="button"
           className={`btn ${session ? 'btn-primary' : 'btn-outline'} btn-pomo-desktop`}
@@ -44,7 +56,7 @@ function Shell() {
       {importing && activeSchedule ? (
         <ImportVerify scheduleId={activeSchedule.scheduleID} onClose={() => setImporting(false)} />
       ) : (
-        <DashboardPage />
+        <DashboardPage onOpenImport={openImport} />
       )}
       <BottomTabBar
         activeTab={importing ? 'import' : 'week'}
@@ -65,12 +77,25 @@ function Shell() {
 
 function App() {
   const { user } = useAuth()
-  if (!user) return <LoginPage />
+  const [theme, setTheme] = useState(getInitialTheme)
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme)
+    } catch {
+      // Ignore storage errors
+    }
+  }, [theme])
+
+  const toggleTheme = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
+
+  if (!user) return <LoginPage theme={theme} onToggleTheme={toggleTheme} />
   return (
     <ScheduleProvider key={user.userID} userId={user.userID}>
       <NotificationProvider>
         <PomodoroProvider>
-          <Shell />
+          <Shell theme={theme} onToggleTheme={toggleTheme} />
         </PomodoroProvider>
       </NotificationProvider>
     </ScheduleProvider>

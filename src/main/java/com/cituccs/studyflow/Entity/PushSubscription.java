@@ -1,6 +1,7 @@
 package com.cituccs.studyflow.Entity;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 
 import java.nio.charset.StandardCharsets;
@@ -33,9 +34,11 @@ public class PushSubscription {
     @Column(name = "endpoint_hash", nullable = false, unique = true, length = 64)
     private String endpointHash;
 
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     @Column(name = "p256dh", nullable = false, length = 512)
     private String p256dh;
 
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     @Column(name = "auth", nullable = false, length = 256)
     private String auth;
 

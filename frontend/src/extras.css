@@ -13,9 +13,17 @@
 .ex-sent { font-size: 12px; color: var(--text-2); }
 .ex-link { align-self: flex-start; min-height: 36px; border: 0; background: none; color: var(--indigo); font-weight: 600; font-size: 13px; cursor: pointer; }
 .ex-note { margin: 0; font-size: 12px; color: var(--text-2); }
-.ex-alert-prompt { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid #c7d2fe; border-radius: var(--radius-sm); background: var(--indigo-soft); color: #312e81; font-size: 12px; line-height: 1.4; }
+.ex-alert-prompt { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--indigo-border); border-radius: var(--radius-sm); background: var(--indigo-soft); color: var(--indigo-text); font-size: 12px; line-height: 1.4; }
 .ex-alert-prompt .link-button { flex: none; font-weight: 600; }
 
 @media (max-width: 720px) {
   .ex-input, .ex-select { font-size: 16px; }
+  .ex-item { min-height: 44px; }
+  .ex-x { min-width: 44px; min-height: 44px; }
+  .ex-link { min-height: 44px; }
+}
+
+@media (max-width: 480px) {
+  .ex-row { flex-wrap: wrap; }
+  .ex-select-anchor { flex: 1 1 140px; }
 }

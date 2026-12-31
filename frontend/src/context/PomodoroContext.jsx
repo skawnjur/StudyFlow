@@ -4,6 +4,7 @@ import { toMinutes } from '../lib/blockUtils'
 import { showLocalNotification } from '../lib/notifications'
 import { PRESETS, createSession, formatChecklistRecap, getPreset, getProgress } from '../lib/pomodoro'
 import { playReminderChime, unlockAudio } from '../lib/soundAlert'
+import { useAuth } from './AuthContext'
 
 const PomodoroContext = createContext(null)
 
@@ -58,21 +59,28 @@ function readSavedPreset() {
   }
 }
 
-function readSavedSession() {
+function readSavedSession(expectedUserId) {
   try {
     const raw = localStorage.getItem(SESSION_STORAGE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw)
-    return parsed && Array.isArray(parsed.plan) && parsed.plan.length > 0 ? parsed : null
+    if (!parsed || !Array.isArray(parsed.plan) || parsed.plan.length === 0) return null
+    // Shared-device guard: discard sessions belonging to another user (or untagged legacy sessions).
+    if (expectedUserId != null && parsed.ownerUserId !== expectedUserId) {
+      localStorage.removeItem(SESSION_STORAGE_KEY)
+      return null
+    }
+    return parsed
   } catch {
     return null
   }
 }
 
-function persistSession(session) {
+function persistSession(session, ownerUserId) {
   try {
     if (session) {
-      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session))
+      const tagged = ownerUserId != null ? { ...session, ownerUserId } : session
+      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(tagged))
     } else {
       localStorage.removeItem(SESSION_STORAGE_KEY)
     }
@@ -106,8 +114,10 @@ function computeBlockDurationAndEnd(block) {
 }
 
 export function PomodoroProvider({ children, onRescheduleBlock }) {
+  const { user } = useAuth()
+  const ownerUserId = user?.userID ?? null
   const [presetKey, setPresetKeyState] = useState(readSavedPreset)
-  const [session, setSession] = useState(readSavedSession)
+  const [session, setSession] = useState(() => readSavedSession(ownerUserId))
   const [minimized, setMinimized] = useState(false)
   const [focused, setFocused] = useState(false)
   const [completedRecap, setCompletedRecap] = useState(null)
@@ -128,8 +138,8 @@ export function PomodoroProvider({ children, onRescheduleBlock }) {
 
   useEffect(() => {
     sessionRef.current = session
-    persistSession(session)
-  }, [session])
+    persistSession(session, ownerUserId)
+  }, [session, ownerUserId])
 
   const setPresetKey = useCallback((nextKey) => {
     const valid = getPreset(nextKey).key

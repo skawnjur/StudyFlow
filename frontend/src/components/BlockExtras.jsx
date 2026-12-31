@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import '../extras.css'
 import { useNotifications } from '../context/NotificationContext'
 
@@ -12,9 +11,8 @@ function offsetLabel(m, anchor = 'START') {
 }
 
 export default function BlockExtras({ extras }) {
-  const { notes, reminders, loading, error } = extras
+  const { notes, reminders, loading, error, draft, setDraft } = extras
   const { alertsActive, permission, openDialog } = useNotifications()
-  const [draft, setDraft] = useState('')
 
   function commit() {
     if (!draft.trim()) return

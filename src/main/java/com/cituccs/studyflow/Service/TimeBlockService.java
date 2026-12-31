@@ -16,11 +16,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 @Service
 public class TimeBlockService {
 
     private static final Set<String> VALID_PRIORITIES = Set.of("HIGH", "MED", "LOW", "NONE");
+    private static final Pattern HEX_COLOR_PATTERN = Pattern.compile("^#[0-9A-Fa-f]{6}$");
     private static final List<String> DAYS_ORDER = List.of("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN");
     private static final LocalTime WAKING_START = LocalTime.of(7, 0);
     private static final LocalTime WAKING_END = LocalTime.of(21, 0);
@@ -55,10 +57,16 @@ public class TimeBlockService {
             throw new IllegalArgumentException("A valid scheduleID is required.");
         }
         validateTimeRange(block.getStartTime(), block.getEndTime(), block.getBlockType());
+        validateColorHex(block.getColorHex());
+        if (block.getDayOfWeek() != null && !block.getDayOfWeek().isBlank()) {
+            block.setDayOfWeek(normalizeDayOfWeek(block.getDayOfWeek()));
+        }
         if (!scheduleRepository.existsById(block.getScheduleID())) {
             return Optional.empty();
         }
 
+        // Always insert a new row — never allow caller-supplied blockID to overwrite another block via JPA merge.
+        block.setBlockID(0);
         block.setPriorityLevel(normalizePriorityLevel(block.getPriorityLevel()));
         TimeBlock saved = timeBlockRepository.save(block);
         reminderService.createDefaultRemindersForBlocks(List.of(saved));
@@ -71,16 +79,18 @@ public class TimeBlockService {
             LocalTime effectiveStart = updated.getStartTime() != null ? updated.getStartTime() : existing.getStartTime();
             LocalTime effectiveEnd = updated.getEndTime() != null ? updated.getEndTime() : existing.getEndTime();
             validateTimeRange(effectiveStart, effectiveEnd, effectiveType);
+            validateColorHex(updated.getColorHex());
+            String normalizedDay = updated.getDayOfWeek() != null ? normalizeDayOfWeek(updated.getDayOfWeek()) : null;
 
             boolean scheduleTimingChanged =
-                    (updated.getDayOfWeek() != null && !updated.getDayOfWeek().equals(existing.getDayOfWeek()))
+                    (normalizedDay != null && !normalizedDay.equals(existing.getDayOfWeek()))
                     || (updated.getStartTime() != null && !updated.getStartTime().equals(existing.getStartTime()))
                     || (updated.getEndTime() != null && !updated.getEndTime().equals(existing.getEndTime()));
 
             if (updated.getBlockType() != null) existing.setBlockType(updated.getBlockType());
             if (updated.getCourseCode() != null) existing.setCourseCode(updated.getCourseCode());
             if (updated.getTitle() != null) existing.setTitle(updated.getTitle());
-            if (updated.getDayOfWeek() != null) existing.setDayOfWeek(updated.getDayOfWeek());
+            if (normalizedDay != null) existing.setDayOfWeek(normalizedDay);
             if (updated.getStartTime() != null) existing.setStartTime(updated.getStartTime());
             if (updated.getEndTime() != null) existing.setEndTime(updated.getEndTime());
             if (updated.getRoomLocation() != null) existing.setRoomLocation(updated.getRoomLocation());
@@ -134,6 +144,20 @@ public class TimeBlockService {
                 throw new IllegalArgumentException("Overnight blocks cannot exceed 12 hours.");
             }
         }
+    }
+
+    private void validateColorHex(String colorHex) {
+        if (colorHex != null && !colorHex.isBlank() && !HEX_COLOR_PATTERN.matcher(colorHex.trim()).matches()) {
+            throw new IllegalArgumentException("colorHex must be a valid 6-digit hex color (e.g. #4F46E5).");
+        }
+    }
+
+    private String normalizeDayOfWeek(String raw) {
+        String upper = raw.trim().toUpperCase(Locale.ENGLISH);
+        if (!DAYS_ORDER.contains(upper)) {
+            throw new IllegalArgumentException("dayOfWeek must be one of: MON, TUE, WED, THU, FRI, SAT, SUN.");
+        }
+        return upper;
     }
 
     private String normalizePriorityLevel(String raw) {
@@ -296,8 +320,11 @@ public class TimeBlockService {
         if (!timeBlockRepository.existsById(blockId)) {
             return Optional.empty();
         }
-        note.setBlockID(blockId);
-        return Optional.of(blockNoteRepository.save(note));
+        BlockNote fresh = new BlockNote();
+        fresh.setBlockID(blockId);
+        fresh.setContent(note != null ? note.getContent() : null);
+        fresh.setCompleted(note != null && note.isCompleted());
+        return Optional.of(blockNoteRepository.save(fresh));
     }
 
     public Optional<BlockNote> toggleNote(int noteId) {

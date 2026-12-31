@@ -1,11 +1,37 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { ApiError, getAuthToken, setAuthToken, setUnauthorizedHandler } from '../api/client'
 import * as usersApi from '../api/users'
+import { unsubscribeLocalPushSubscription } from '../lib/notifications'
 
 const STORAGE_KEY = 'studyflow.user'
+const POMODORO_SESSION_KEY = 'studyflow.pomodoroSession'
+const FIRED_REMINDERS_KEY = 'studyflow.firedReminders'
 const AuthContext = createContext(null)
+
+function isTokenExpired(token) {
+  if (typeof token !== 'string') return true
+  const parts = token.split('.')
+  if (parts.length !== 3) return true
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/')
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4)
+    const payload = JSON.parse(window.atob(padded))
+    return typeof payload?.exp !== 'number' || payload.exp * 1000 <= Date.now()
+  } catch {
+    return true
+  }
+}
 
 function readStoredUser() {
   try {
+    const token = getAuthToken()
+    // Only restore a stored user if a non-expired JWT token is also present.
+    if (!token || isTokenExpired(token)) {
+      setAuthToken(null)
+      localStorage.removeItem(STORAGE_KEY)
+      clearSharedDeviceStorage()
+      return null
+    }
     const raw = localStorage.getItem(STORAGE_KEY)
     return raw ? JSON.parse(raw) : null
   } catch {
@@ -22,14 +48,73 @@ function storeUser(user) {
   }
 }
 
+function clearSharedDeviceStorage() {
+  try {
+    localStorage.removeItem(POMODORO_SESSION_KEY)
+  } catch {
+    // Ignore storage errors
+  }
+  try {
+    sessionStorage.removeItem(FIRED_REMINDERS_KEY)
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(readStoredUser)
   const beforeLogoutRef = useRef(new Set())
+  const signingOutRef = useRef(false)
 
-  const signIn = useCallback((u) => {
-    storeUser(u)
-    setUser(u)
+  const clearSession = useCallback(() => {
+    setAuthToken(null)
+    storeUser(null)
+    clearSharedDeviceStorage()
+    setUser(null)
+    // Shared-device guard: also stop local browser push delivery on 401 auto-logout.
+    unsubscribeLocalPushSubscription()
   }, [])
+
+  const signIn = useCallback(({ token, user: nextUser }) => {
+    if (!token || !nextUser) {
+      clearSession()
+      return
+    }
+    setAuthToken(token)
+    storeUser(nextUser)
+    setUser(nextUser)
+  }, [clearSession])
+
+  // Auto-logout whenever any authenticated API call returns 401 Unauthorized.
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      if (signingOutRef.current) return
+      clearSession()
+    })
+    return () => setUnauthorizedHandler(null)
+  }, [clearSession])
+
+  // Validate any restored session against GET /api/users/me on initial mount.
+  useEffect(() => {
+    if (!getAuthToken()) return undefined
+    let cancelled = false
+    usersApi
+      .getCurrentUser()
+      .then((verifiedUser) => {
+        if (cancelled || !verifiedUser) return
+        storeUser(verifiedUser)
+        setUser(verifiedUser)
+      })
+      .catch((err) => {
+        if (cancelled) return
+        if (err instanceof ApiError && err.status === 401) {
+          clearSession()
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [clearSession])
 
   const registerBeforeLogout = useCallback((handler) => {
     beforeLogoutRef.current.add(handler)
@@ -50,20 +135,33 @@ export function AuthProvider({ children }) {
     [signIn],
   )
 
+  // Sign in (or auto-register / auto-link) using a verified Google credential or access token.
+  const loginWithGoogle = useCallback(
+    async (payload) => signIn(await usersApi.loginWithGoogle(payload)),
+    [signIn],
+  )
+
   const logout = useCallback(async () => {
-    const handlers = [...beforeLogoutRef.current]
-    if (handlers.length > 0) {
-      await Promise.race([
-        Promise.allSettled(handlers.map((fn) => fn())),
-        new Promise((resolve) => setTimeout(resolve, 2500)),
-      ])
+    if (signingOutRef.current) return
+    signingOutRef.current = true
+    try {
+      // Run pre-logout hooks (such as push unsubscribe) while the JWT is still attached.
+      const handlers = [...beforeLogoutRef.current]
+      if (handlers.length > 0) {
+        await Promise.race([
+          Promise.allSettled(handlers.map((fn) => fn())),
+          new Promise((resolve) => setTimeout(resolve, 2500)),
+        ])
+      }
+    } finally {
+      clearSession()
+      signingOutRef.current = false
     }
-    signIn(null)
-  }, [signIn])
+  }, [clearSession])
 
   const value = useMemo(
-    () => ({ user, login, register, logout, registerBeforeLogout }),
-    [user, login, register, logout, registerBeforeLogout],
+    () => ({ user, login, register, loginWithGoogle, logout, registerBeforeLogout }),
+    [user, login, register, loginWithGoogle, logout, registerBeforeLogout],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

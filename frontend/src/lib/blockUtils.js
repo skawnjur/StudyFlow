@@ -1,8 +1,8 @@
 // Shared constants + helpers for the weekly grid and the block dialog.
 
 export const START_HOUR = 7 // grid starts at 7 AM
-export const END_HOUR = 21 // ...and ends at 9 PM
-export const HOUR_PX = 40 // height of one hour row // CHANGED: 56 -> 40 to match the Figma row height
+export const END_HOUR = 22 // ...and ends at 10 PM (last row is 9 PM – 10 PM)
+export const HOUR_PX = 56 // height of one hour row so 1h blocks fit code + title + time with breathing room
 export const MIN_BLOCK_PX = 24 // minimum visual height so short timed blocks never clip text
 export const QUICK_MAX_MINUTES = 30 // short non-class blocks (<= 30 min) go to the top Quick strip
 
@@ -16,16 +16,27 @@ export const DAYS = [
   { key: 'SUN', short: 'SUN', long: 'Sunday' },
 ]
 
-// Category -> default color (blue CLASS, green STUDY, purple PERS, like the Figma design)
+// Category -> default color (Crisp Utility palette per PRODUCT.md: slate CLASS, indigo STUDY, amber PERSONAL)
 export const TYPES = [
-  { key: 'CLASS', label: 'Class', color: '#3B82F6' },
-  { key: 'STUDY', label: 'Study', color: '#10B981' },
-  { key: 'PERSONAL', label: 'Personal', color: '#8B5CF6' },
+  { key: 'CLASS', label: 'Class', color: '#71717A' },
+  { key: 'STUDY', label: 'Study', color: '#4F46E5' },
+  { key: 'PERSONAL', label: 'Personal', color: '#D97706' },
 ]
 
 export const PRIORITIES = ['HIGH', 'MED', 'LOW']
 
-export const SWATCHES = ['#3B82F6', '#10B981', '#8B5CF6', '#F59E0B', '#EF4444', '#EC4899', '#14B8A6', '#64748B']
+export const SWATCHES = ['#71717A', '#4F46E5', '#D97706', '#059669', '#3B82F6', '#DC2626', '#EC4899', '#0D9488']
+
+export const SWATCH_NAMES = {
+  '#71717A': 'Slate',
+  '#4F46E5': 'Indigo',
+  '#D97706': 'Amber',
+  '#059669': 'Emerald',
+  '#3B82F6': 'Blue',
+  '#DC2626': 'Red',
+  '#EC4899': 'Pink',
+  '#0D9488': 'Teal',
+}
 
 export function typeInfo(key) {
   const normalized = normalizeBlockType(key)
@@ -74,7 +85,7 @@ export function blockDuration(startMin, endMin) {
 export function formatTimeRange(startMin, endMin) {
   if (Number.isNaN(startMin) || Number.isNaN(endMin)) return ''
   const overnight = endMin < startMin && endMin > 0
-  return `${formatTime(startMin)} - ${formatTime(endMin)}${overnight ? ' (+1d)' : ''}`
+  return `${formatTime(startMin)} – ${formatTime(endMin)}${overnight ? ' (+1d)' : ''}`
 }
 
 export function hourLabel(h) {
@@ -198,6 +209,7 @@ export const WAKING_HOURS_PER_DAY = 16
 export const WEEKLY_WAKING_MINUTES = 7 * WAKING_HOURS_PER_DAY * 60 // 6720 min = 112h
 export const REALISTIC_STUDY_RATIO = 0.6
 export const DAY_WAKING_MINUTES = WAKING_HOURS_PER_DAY * 60 // 960 min = 16h
+export const MOST_FREE_TOLERANCE_MINUTES = 60 // days within 1h of the freest day still count as "Most free"
 export const STUDY_MULTIPLIER_BY_PRIORITY = {
   HIGH: 1.5,
   MED: 1,
@@ -243,6 +255,24 @@ export function mergeIntervals(intervals) {
 export function formatHours(minutes) {
   const rounded = Math.round(minutes / 60)
   return `${rounded}h`
+}
+
+// Formats minutes into an exact human-readable duration (e.g. 30 -> "30m", 930 -> "15h 30m", 960 -> "16h").
+export function formatDuration(minutes) {
+  const total = Math.max(0, Math.round(minutes))
+  const h = Math.floor(total / 60)
+  const m = total % 60
+  if (h === 0) return `${m}m`
+  if (m === 0) return `${h}h`
+  return `${h}h ${m}m`
+}
+
+// Returns days tied for or within `toleranceMinutes` of the freest day, excluding completely full days.
+export function getMostFreeDays(dailyFree = [], toleranceMinutes = MOST_FREE_TOLERANCE_MINUTES) {
+  const maxDayFree = dailyFree.reduce((max, d) => Math.max(max, d.freeMinutes), 0)
+  if (maxDayFree <= 0) return []
+  const threshold = Math.max(1, maxDayFree - Math.max(0, toleranceMinutes))
+  return dailyFree.filter((d) => d.freeMinutes >= threshold)
 }
 
 // Computes weekly fixed, free, realistic study capacity, and overload status across MON-SUN.
@@ -298,7 +328,13 @@ export function computeWeeklyCapacity(blocks = []) {
       dayBusyMinutes += iv.end - iv.start
     }
     const dayFreeMinutes = Math.max(0, DAY_WAKING_MINUTES - dayBusyMinutes)
-    dailyFree.push({ key: d.key, label: d.short, freeMinutes: dayFreeMinutes })
+    dailyFree.push({
+      key: d.key,
+      label: d.short,
+      long: d.long,
+      busyMinutes: dayBusyMinutes,
+      freeMinutes: dayFreeMinutes,
+    })
   }
 
   const freeMinutes = Math.max(0, WEEKLY_WAKING_MINUTES - fixedMinutes)

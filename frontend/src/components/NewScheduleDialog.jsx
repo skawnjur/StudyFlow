@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSchedules } from '../context/ScheduleContext'
+import { useDialogFocus } from '../hooks/useDialogFocus'
 
 // Small modal that asks for a schedule name, e.g. "1st Semester 2026" or "Finals Review".
 export default function NewScheduleDialog({ onClose }) {
@@ -8,6 +9,8 @@ export default function NewScheduleDialog({ onClose }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const inputRef = useRef(null)
+  const dialogRef = useRef(null)
+  useDialogFocus(dialogRef)
 
   useEffect(() => {
     inputRef.current?.focus()
@@ -44,6 +47,7 @@ export default function NewScheduleDialog({ onClose }) {
       }}
     >
       <form
+        ref={dialogRef}
         className="dialog"
         role="dialog"
         aria-modal="true"

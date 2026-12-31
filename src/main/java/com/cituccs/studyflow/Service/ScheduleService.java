@@ -41,6 +41,9 @@ public class ScheduleService {
     // Create a new active schedule for an existing user and deactivate their older schedules
     @Transactional
     public Optional<Schedule> createSchedule(int userId, Schedule schedule) {
+        if (schedule == null || schedule.getTitle() == null || schedule.getTitle().isBlank()) {
+            throw new IllegalArgumentException("Schedule title is required");
+        }
         return userRepository.findById(userId).map(user -> {
             List<Schedule> existing = scheduleRepository.findByUser_UserID(userId);
             for (Schedule s : existing) {
@@ -48,10 +51,12 @@ public class ScheduleService {
             }
             scheduleRepository.saveAll(existing);
 
-            schedule.setUser(user);
-            schedule.setCreatedAt(LocalDateTime.now());
-            schedule.setActive(true);
-            return scheduleRepository.save(schedule);
+            Schedule fresh = new Schedule();
+            fresh.setTitle(schedule.getTitle().trim());
+            fresh.setUser(user);
+            fresh.setCreatedAt(LocalDateTime.now());
+            fresh.setActive(true);
+            return scheduleRepository.save(fresh);
         });
     }
 
@@ -79,6 +84,7 @@ public class ScheduleService {
     public boolean deleteSchedule(int scheduleId) {
         if (!scheduleRepository.existsById(scheduleId)) {
             return false;
+
         }
         List<TimeBlock> blocks = timeBlockRepository.findByScheduleID(scheduleId);
         for (TimeBlock block : blocks) {

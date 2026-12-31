@@ -3,17 +3,28 @@ package com.cituccs.studyflow.Controller;
 import com.cituccs.studyflow.DTO.PushDeliverySummary;
 import com.cituccs.studyflow.DTO.PushSubscriptionRequest;
 import com.cituccs.studyflow.Entity.PushSubscription;
+import com.cituccs.studyflow.Repository.BlockNoteRepository;
+import com.cituccs.studyflow.Repository.ReminderRepository;
+import com.cituccs.studyflow.Repository.ScheduleRepository;
+import com.cituccs.studyflow.Repository.TimeBlockRepository;
+import com.cituccs.studyflow.Security.AuthPrincipal;
+import com.cituccs.studyflow.Security.GlobalExceptionHandler;
+import com.cituccs.studyflow.Security.OwnershipService;
 import com.cituccs.studyflow.Service.ReminderDispatchScheduler;
 import com.cituccs.studyflow.Service.WebPushService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.util.List;
 import java.util.NoSuchElementException;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -31,16 +42,47 @@ class PushSubscriptionControllerTest {
     @Mock
     private ReminderDispatchScheduler reminderDispatchScheduler;
 
+    @Mock
+    private ScheduleRepository scheduleRepository;
+
+    @Mock
+    private TimeBlockRepository timeBlockRepository;
+
+    @Mock
+    private BlockNoteRepository blockNoteRepository;
+
+    @Mock
+    private ReminderRepository reminderRepository;
+
+    private OwnershipService ownershipService;
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
+        ownershipService = new OwnershipService(
+                scheduleRepository, timeBlockRepository, blockNoteRepository, reminderRepository);
         PushSubscriptionController controller = new PushSubscriptionController(
                 webPushService,
                 reminderDispatchScheduler,
+                ownershipService,
                 "secret-dispatch-token"
         );
-        mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
+        mockMvc = MockMvcBuilders.standaloneSetup(controller)
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
+        authenticateAs(5);
+    }
+
+    @AfterEach
+    void tearDown() {
+        SecurityContextHolder.clearContext();
+    }
+
+    private void authenticateAs(int userId) {
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(
+                        new AuthPrincipal(userId, "user" + userId + "@studyflow.app"), null, List.of())
+        );
     }
 
     @Test
@@ -180,6 +222,7 @@ class PushSubscriptionControllerTest {
 
     @Test
     void returns404ForTestNotificationWhenUserNotFound() throws Exception {
+        authenticateAs(999);
         when(webPushService.isConfigured()).thenReturn(true);
         when(webPushService.sendTestNotification(999)).thenThrow(new NoSuchElementException("User not found"));
 
@@ -188,13 +231,27 @@ class PushSubscriptionControllerTest {
     }
 
     @Test
+    void rejectsPushOperationsForAnotherUserWith403() throws Exception {
+        authenticateAs(5);
+
+        mockMvc.perform(post("/api/users/999/push-subscriptions/test"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error").exists());
+
+        verify(webPushService, never()).sendTestNotification(anyInt());
+    }
+
+    @Test
     void rejectsInternalDispatchWhenConfiguredTokenIsEmpty() throws Exception {
         PushSubscriptionController controllerWithEmptyToken = new PushSubscriptionController(
                 webPushService,
                 reminderDispatchScheduler,
+                ownershipService,
                 ""
         );
-        MockMvc emptyTokenMvc = MockMvcBuilders.standaloneSetup(controllerWithEmptyToken).build();
+        MockMvc emptyTokenMvc = MockMvcBuilders.standaloneSetup(controllerWithEmptyToken)
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .build();
 
         emptyTokenMvc.perform(post("/api/internal/reminders/dispatch")
                         .header("X-Dispatch-Token", ""))

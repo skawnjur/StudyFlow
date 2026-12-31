@@ -23,6 +23,9 @@ import java.util.Set;
 @Service
 public class SubmittedScheduleService {
 
+    public static final int MAX_SCHEDULE_TEXT_LENGTH = 20_000;
+    private static final int MAX_FILENAME_LENGTH = 120;
+
     private final SubmittedScheduleRepository submittedScheduleRepository;
     private final ScheduleRepository scheduleRepository;
     private final TimeBlockRepository timeBlockRepository;
@@ -63,6 +66,11 @@ public class SubmittedScheduleService {
         }
 
         String rawText = submission != null ? submission.getFilePathOrText() : null;
+        if (rawText != null && rawText.length() > MAX_SCHEDULE_TEXT_LENGTH) {
+            throw new IllegalArgumentException(
+                    "Submitted schedule text exceeds the maximum length of " + MAX_SCHEDULE_TEXT_LENGTH + " characters."
+            );
+        }
         String format = (submission != null && submission.getInputFormat() != null && !submission.getInputFormat().isBlank())
                 ? submission.getInputFormat().trim().toUpperCase(Locale.ENGLISH)
                 : "TEXT";
@@ -92,9 +100,7 @@ public class SubmittedScheduleService {
             throw new IllegalArgumentException("Uploaded file is empty. Please select an image or PDF.");
         }
 
-        String filename = (file.getOriginalFilename() != null && !file.getOriginalFilename().isBlank())
-                ? file.getOriginalFilename().trim()
-                : "upload";
+        String filename = sanitizeFilename(file.getOriginalFilename());
         String mimeType = resolveSupportedMimeType(file.getContentType(), filename);
         String inputFormat = resolveInputFormat(mimeType);
 
@@ -105,16 +111,26 @@ public class SubmittedScheduleService {
             throw new IllegalArgumentException("Could not read uploaded file.", ex);
         }
 
+        // Inspect actual file content / magic bytes so renamed or spoofed binaries are rejected before hitting Gemini.
+        validateFileContent(fileBytes, mimeType);
+
+        String decodedText = null;
+        if ("text/plain".equals(mimeType) || "text/csv".equals(mimeType)) {
+            decodedText = new String(fileBytes, StandardCharsets.UTF_8);
+            if (decodedText.length() > MAX_SCHEDULE_TEXT_LENGTH) {
+                throw new IllegalArgumentException(
+                        "Uploaded text file exceeds the maximum length of " + MAX_SCHEDULE_TEXT_LENGTH + " characters."
+                );
+            }
+        }
+
         String metadata = String.format("uploaded:%s (%s, %d bytes)", filename, mimeType, fileBytes.length);
         SubmittedSchedule saved = createInitialRecord(scheduleId, inputFormat, metadata);
 
         try {
-            String rawAiJson;
-            if ("text/plain".equals(mimeType) || "text/csv".equals(mimeType)) {
-                rawAiJson = geminiOcrService.extractFromText(new String(fileBytes, StandardCharsets.UTF_8));
-            } else {
-                rawAiJson = geminiOcrService.extractFromFile(fileBytes, mimeType);
-            }
+            String rawAiJson = decodedText != null
+                    ? geminiOcrService.extractFromText(decodedText)
+                    : geminiOcrService.extractFromFile(fileBytes, mimeType);
             return Optional.of(saveParsedBlocksAndComplete(saved, rawAiJson, replaceExisting));
         } catch (IllegalStateException ex) {
             return Optional.of(markAsFailed(saved, ex.getMessage()));
@@ -267,5 +283,64 @@ public class SubmittedScheduleService {
         if ("application/pdf".equals(mimeType)) return "PDF";
         if ("text/csv".equals(mimeType)) return "CSV";
         return "TXT";
+    }
+
+    static String sanitizeFilename(String rawName) {
+        if (rawName == null || rawName.isBlank()) {
+            return "upload";
+        }
+        // Strip path segments and control characters to keep stored metadata clean.
+        String stripped = rawName.replace('\\', '/');
+        int lastSlash = stripped.lastIndexOf('/');
+        if (lastSlash >= 0) {
+            stripped = stripped.substring(lastSlash + 1);
+        }
+        String cleaned = stripped.replaceAll("[\\p{Cntrl}]", "").trim();
+        if (cleaned.isEmpty()) {
+            return "upload";
+        }
+        return cleaned.length() > MAX_FILENAME_LENGTH ? cleaned.substring(0, MAX_FILENAME_LENGTH) : cleaned;
+    }
+
+    static void validateFileContent(byte[] bytes, String mimeType) {
+        if (bytes == null || bytes.length == 0) {
+            throw new IllegalArgumentException("Uploaded file is empty. Please select an image or PDF.");
+        }
+        boolean valid = switch (mimeType) {
+            case "image/png" -> hasPrefix(bytes, new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A});
+            case "image/jpeg" -> hasPrefix(bytes, new byte[]{(byte) 0xFF, (byte) 0xD8, (byte) 0xFF});
+            case "image/webp" -> bytes.length >= 12
+                    && hasPrefix(bytes, new byte[]{'R', 'I', 'F', 'F'})
+                    && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P';
+            case "application/pdf" -> hasPrefix(bytes, new byte[]{'%', 'P', 'D', 'F', '-'});
+            case "text/plain", "text/csv" -> !containsNullByte(bytes);
+            default -> false;
+        };
+        if (!valid) {
+            throw new IllegalArgumentException(
+                    "Uploaded file content does not match the expected format (" + mimeType + ")."
+            );
+        }
+    }
+
+    private static boolean hasPrefix(byte[] bytes, byte[] prefix) {
+        if (bytes.length < prefix.length) {
+            return false;
+        }
+        for (int i = 0; i < prefix.length; i++) {
+            if (bytes[i] != prefix[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean containsNullByte(byte[] bytes) {
+        for (byte b : bytes) {
+            if (b == 0x00) {
+                return true;
+            }
+        }
+        return false;
     }
 }

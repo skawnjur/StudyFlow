@@ -8,7 +8,7 @@ import NewScheduleDialog from './NewScheduleDialog'
 
 // Top bar: logo, schedule switcher, "+ New Schedule", then any extra buttons passed as children
 // (the Import Schedule button goes there), notification bell, user name, and Log out.
-export default function TopNavbar({ children }) {
+export default function TopNavbar({ theme = 'light', onToggleTheme, children }) {
   const { user, logout } = useAuth()
   const { error, clearError, reload } = useSchedules()
   const { permission, pushSubscribed, vapidConfigured, openDialog } = useNotifications()
@@ -26,13 +26,13 @@ export default function TopNavbar({ children }) {
 
   const bellTitle =
     permission === 'granted' && pushSubscribed
-      ? 'Reminder alerts: Enabled'
+      ? 'Reminder alerts: Alerts on'
       : permission === 'denied'
-        ? 'Reminder alerts: Blocked'
+        ? 'Reminder alerts: Alerts blocked'
         : permission === 'ios-install-required'
           ? 'Reminder alerts: Install app required'
           : permission === 'granted' && vapidConfigured === false
-            ? 'Reminder alerts: In-Tab Only'
+            ? 'Reminder alerts: Tab alerts only'
             : permission === 'granted'
               ? 'Reminder alerts: Not subscribed'
               : 'Reminder alerts'
@@ -45,13 +45,41 @@ export default function TopNavbar({ children }) {
           <span>StudyFlow</span>
         </div>
         <span className="topbar-divider" aria-hidden="true" />
-        <ScheduleSwitcher />
-        <button type="button" className="btn btn-outline btn-new" onClick={() => setShowNew(true)}>
-          + New Schedule
-        </button>
+        <div className="topbar-schedule">
+          <ScheduleSwitcher />
+          <button
+            type="button"
+            className="btn btn-outline btn-new"
+            aria-label="New schedule"
+            onClick={() => setShowNew(true)}
+          >
+            <span className="btn-new-full">+ New Schedule</span>
+            <span className="btn-new-short">+ New</span>
+          </button>
+        </div>
 
         <div className="topbar-right">
           {children}
+          {onToggleTheme && (
+            <button
+              type="button"
+              className="btn-theme"
+              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+              onClick={onToggleTheme}
+            >
+              {theme === 'dark' ? (
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                </svg>
+              )}
+            </button>
+          )}
           <button
             type="button"
             className="btn-bell"

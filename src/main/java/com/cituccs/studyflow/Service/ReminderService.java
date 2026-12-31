@@ -41,6 +41,9 @@ public class ReminderService {
 
     // Add a reminder to an existing time block (returns existing row instead of duplicating identical timing)
     public Optional<Reminder> addReminder(int blockId, Reminder reminder) {
+        if (reminder == null || reminder.getOffsetMinutes() < 0) {
+            throw new IllegalArgumentException("offsetMinutes must be 0 or greater.");
+        }
         if (!timeBlockRepository.existsById(blockId)) {
             return Optional.empty();
         }
@@ -55,13 +58,21 @@ public class ReminderService {
                 }
             }
         }
-        reminder.setBlockID(blockId);
-        reminder.setAnchor(normalizedAnchor);
-        return Optional.of(reminderRepository.save(reminder));
+        Reminder fresh = new Reminder();
+        fresh.setBlockID(blockId);
+        fresh.setOffsetMinutes(reminder.getOffsetMinutes());
+        fresh.setAnchor(normalizedAnchor);
+        fresh.setSent(false);
+        fresh.setLastTriggeredForDate(null);
+        fresh.setLastTriggeredAt(null);
+        return Optional.of(reminderRepository.save(fresh));
     }
 
     // Update a reminder's offset or anchor and reset trigger state when the reminder occurrence changes
     public Optional<Reminder> updateReminder(int reminderId, Reminder updated) {
+        if (updated == null || updated.getOffsetMinutes() < 0) {
+            throw new IllegalArgumentException("offsetMinutes must be 0 or greater.");
+        }
         return reminderRepository.findById(reminderId).map(existing -> {
             String existingAnchor = Reminder.normalizeAnchor(existing.getAnchor());
             String nextAnchor = updated.hasExplicitAnchor()

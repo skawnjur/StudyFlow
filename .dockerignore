@@ -6,6 +6,12 @@ target
 frontend
 .env
 .env.*
+application-local.*
+application-secret.*
+*.pem
+*.key
+*.p12
+*.jks
 *.md
 *.json
 *.png

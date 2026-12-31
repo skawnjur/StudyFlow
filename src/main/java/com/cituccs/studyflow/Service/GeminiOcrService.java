@@ -1,5 +1,7 @@
 package com.cituccs.studyflow.Service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -22,6 +24,8 @@ import java.util.Map;
 
 @Service
 public class GeminiOcrService {
+
+    private static final Logger log = LoggerFactory.getLogger(GeminiOcrService.class);
 
     private static final String SYSTEM_INSTRUCTION = """
             You are StudyFlow's academic schedule OCR and extraction engine.
@@ -111,8 +115,9 @@ public class GeminiOcrService {
 
     private String callGeminiApi(List<Map<String, Object>> userParts) {
         if (apiKey.isBlank()) {
+            log.error("Gemini OCR request rejected because GEMINI_API_KEY is not configured.");
             throw new IllegalStateException(
-                    "GEMINI_API_KEY is missing. Add it to your .env file or set AI_PROVIDER=mock."
+                    "AI schedule parsing is not configured on the server. Please try again later."
             );
         }
 
@@ -132,19 +137,25 @@ public class GeminiOcrService {
         } catch (HttpClientErrorException ex) {
             int code = ex.getStatusCode().value();
             if (code == 401 || code == 403) {
-                throw new IllegalStateException("Gemini API key was rejected (HTTP " + code + "). Check GEMINI_API_KEY in .env.");
+                log.error("Gemini API rejected configured credentials (HTTP {}). Check GEMINI_API_KEY.", code);
+                throw new IllegalStateException("AI schedule parsing is temporarily unavailable. Please try again later.");
             }
             if (code == 404) {
-                throw new IllegalStateException("Gemini model '" + model + "' was not found (HTTP 404). Update GEMINI_MODEL in .env.");
+                log.error("Gemini model '{}' was not found (HTTP 404). Check GEMINI_MODEL.", model);
+                throw new IllegalStateException("AI schedule parsing is temporarily unavailable. Please try again later.");
             }
             if (code == 429) {
-                throw new IllegalStateException("Gemini API rate limit or quota exceeded (HTTP 429). Please wait and try again.");
+                log.warn("Gemini API rate limit or quota exceeded (HTTP 429).");
+                throw new IllegalStateException("AI schedule parser is busy right now. Please wait a moment and try again.");
             }
-            throw new IllegalStateException("Gemini API rejected the request (HTTP " + code + ").");
+            log.warn("Gemini API rejected request with HTTP {}.", code);
+            throw new IllegalStateException("Could not parse the submitted schedule. Please try a clearer image, PDF, or text.");
         } catch (HttpServerErrorException ex) {
-            throw new IllegalStateException("Gemini service is temporarily unavailable (HTTP " + ex.getStatusCode().value() + ").");
+            log.warn("Gemini upstream service error (HTTP {}).", ex.getStatusCode().value());
+            throw new IllegalStateException("AI schedule service is temporarily unavailable. Please try again shortly.");
         } catch (ResourceAccessException ex) {
-            throw new IllegalStateException("Could not reach Gemini API (network or timeout error).");
+            log.warn("Could not reach Gemini API: {}", ex.getMessage());
+            throw new IllegalStateException("Could not reach the AI schedule service. Please try again shortly.");
         }
     }
 

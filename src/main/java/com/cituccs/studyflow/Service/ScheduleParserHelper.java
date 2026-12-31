@@ -27,6 +27,11 @@ public class ScheduleParserHelper {
             "#EC4899", "#06B6D4", "#EF4444", "#6366F1"
     );
 
+    private static final int MAX_PARSED_BLOCKS = 100;
+    private static final int MAX_COURSE_CODE_LEN = 50;
+    private static final int MAX_TITLE_LEN = 200;
+    private static final int MAX_ROOM_LEN = 150;
+
     private static final Set<String> VALID_BLOCK_TYPES = Set.of("CLASS", "STUDY", "PERS");
     private static final Set<String> VALID_PRIORITY_LEVELS = Set.of("HIGH", "MED", "LOW", "NONE");
     private static final Pattern CODE_FENCE = Pattern.compile("^```(?:json)?\\s*(.*?)\\s*```$", Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
@@ -71,15 +76,18 @@ public class ScheduleParserHelper {
                 continue;
             }
 
-            String courseCode = cleanOrDefault(dto.getCourseCode(), "");
-            String title = cleanOrDefault(dto.getTitle(), courseCode.isEmpty() ? "Untitled Class" : courseCode);
-            String room = cleanOrDefault(dto.getRoomLocation(), "TBA");
+            String courseCode = truncate(cleanOrDefault(dto.getCourseCode(), ""), MAX_COURSE_CODE_LEN);
+            String title = truncate(cleanOrDefault(dto.getTitle(), courseCode.isEmpty() ? "Untitled Class" : courseCode), MAX_TITLE_LEN);
+            String room = truncate(cleanOrDefault(dto.getRoomLocation(), "TBA"), MAX_ROOM_LEN);
             String blockType = normalizeBlockType(dto.getBlockType());
             String priorityLevel = normalizePriorityLevel(dto.getPriorityLevel());
             String colorHex = pickColor(courseCode.isEmpty() ? title : courseCode);
 
             // Create one separate TimeBlock row for each individual day
             for (String day : days) {
+                if (blocks.size() >= MAX_PARSED_BLOCKS) {
+                    return blocks;
+                }
                 String dedupeKey = (courseCode + "|" + title + "|" + day + "|" + startTime + "|" + endTime)
                         .toUpperCase(Locale.ENGLISH);
                 if (!seenKeys.add(dedupeKey)) {
@@ -227,6 +235,10 @@ public class ScheduleParserHelper {
 
     private String cleanOrDefault(String value, String fallback) {
         return (value == null || value.isBlank()) ? fallback : value.trim();
+    }
+
+    private String truncate(String value, int maxLen) {
+        return (value != null && value.length() > maxLen) ? value.substring(0, maxLen) : value;
     }
 
     private String normalizeBlockType(String raw) {

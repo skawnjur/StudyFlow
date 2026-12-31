@@ -58,12 +58,50 @@ export default function ImportVerify({ scheduleId, onClose }) {
   const [parsing, setParsing] = useState(false)
   const [cards, setCards] = useState(null)
   const [saving, setSaving] = useState(false)
+  const [discarding, setDiscarding] = useState(false)
   const [error, setError] = useState('')
+  const [confirmLeave, setConfirmLeave] = useState(false)
 
   const active = TABS.find((t) => t.id === tab)
   const canParse = tab === 'text' ? text.trim() !== '' : !!file
   const visible = cards?.filter((c) => !c.removed) ?? []
+  const hasParsedBlocks = (cards?.length ?? 0) > 0
   const setCard = (key, patch) => setCards((cs) => cs.map((c) => (c.key === key ? { ...c, ...patch } : c)))
+
+  function handleBack() {
+    if (hasParsedBlocks && !confirmLeave) {
+      setConfirmLeave(true)
+      return
+    }
+    onClose()
+  }
+
+  async function handleDiscardAndLeave() {
+    if (discarding) return
+    setDiscarding(true)
+    setError('')
+    try {
+      const blocksToDelete = (cards ?? []).flatMap((c) => c.blocks ?? [])
+      const results = await Promise.allSettled(blocksToDelete.map((b) => deleteBlock(b.blockID)))
+      const failedIds = new Set(
+        blocksToDelete.filter((_, idx) => results[idx].status === 'rejected').map((b) => b.blockID),
+      )
+      if (failedIds.size > 0) {
+        setCards((cs) =>
+          (cs ?? [])
+            .map((c) => ({ ...c, blocks: c.blocks.filter((b) => failedIds.has(b.blockID)) }))
+            .filter((c) => c.blocks.length > 0),
+        )
+        setError('Some parsed classes could not be discarded. Please try again.')
+        setDiscarding(false)
+        return
+      }
+      onClose()
+    } catch (e) {
+      setError(e.message || 'Could not discard parsed classes.')
+      setDiscarding(false)
+    }
+  }
 
   async function parse() {
     setParsing(true); setError(''); setCards(null)
@@ -125,7 +163,40 @@ export default function ImportVerify({ scheduleId, onClose }) {
 
   return (
     <main className="workspace imp">
-      <button type="button" className="link-button" onClick={onClose}>&larr; Back to Dashboard</button>
+      <div className="imp-nav-row">
+        <button type="button" className="btn btn-outline btn-sm imp-back" onClick={handleBack}>
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M19 12H5" />
+            <path d="M12 19l-7-7 7-7" />
+          </svg>
+          <span>Back to Dashboard</span>
+        </button>
+        {visible.length > 0 && (
+          <span className="imp-unsaved">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+              <line x1="12" y1="9" x2="12" y2="13" />
+              <line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+            {visible.length} unsaved {visible.length === 1 ? 'class' : 'classes'}
+          </span>
+        )}
+      </div>
+
+      {confirmLeave && hasParsedBlocks && (
+        <div className="imp-leave-bar" role="alert">
+          <span>Leave without confirming? Parsed classes will be discarded.</span>
+          <div className="imp-leave-actions">
+            <button type="button" className="btn btn-outline btn-sm" disabled={discarding} onClick={() => setConfirmLeave(false)}>
+              Stay
+            </button>
+            <button type="button" className="btn btn-danger btn-sm" disabled={discarding} onClick={handleDiscardAndLeave}>
+              {discarding ? 'Discarding...' : 'Discard & Leave'}
+            </button>
+          </div>
+        </div>
+      )}
+
       <h1>Import &amp; Verify Class Schedule</h1>
       <p className="muted">Upload your class load, let AI extract it, then check the details before adding them to your grid.</p>
 
@@ -144,7 +215,7 @@ export default function ImportVerify({ scheduleId, onClose }) {
             value={text} onChange={(e) => setText(e.target.value)} />
         ) : (
           <label className="imp-drop">
-            <input type="file" hidden accept={active.accept} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+            <input type="file" className="sr-only" accept={active.accept} onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
             <strong>{file ? file.name : 'Choose a file'}</strong>
             <small>{file ? `${(file.size / 1048576).toFixed(1)} MB · tap to replace` : 'Tap to browse'}</small>
           </label>
@@ -182,8 +253,8 @@ export default function ImportVerify({ scheduleId, onClose }) {
                 <label className="imp-f"><span>End</span>
                   <input type="time" className="imp-input" value={c.end} onChange={(e) => setCard(c.key, { end: e.target.value })} /></label>
               </div>
-              {(c.start < '07:00' || c.end > '21:00') && (
-                <p className="imp-warn">This time is outside the grid (7 AM - 9 PM), so it won't show on the calendar.</p>
+              {(c.start < '07:00' || c.end > '22:00') && (
+                <p className="imp-warn">This time is outside the grid (7 AM - 10 PM), so it won't show on the calendar.</p>
               )}
             </div>
           ))}

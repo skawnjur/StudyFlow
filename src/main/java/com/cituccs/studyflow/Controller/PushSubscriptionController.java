@@ -2,6 +2,8 @@ package com.cituccs.studyflow.Controller;
 
 import com.cituccs.studyflow.DTO.PushDeliverySummary;
 import com.cituccs.studyflow.DTO.PushSubscriptionRequest;
+import com.cituccs.studyflow.Security.OwnershipService;
+import com.cituccs.studyflow.Security.SecurityUtils;
 import com.cituccs.studyflow.Service.ReminderDispatchScheduler;
 import com.cituccs.studyflow.Service.WebPushService;
 import org.springframework.beans.factory.annotation.Value;
@@ -16,18 +18,20 @@ import java.util.NoSuchElementException;
 
 @RestController
 @RequestMapping("/api")
-@CrossOrigin(origins = "*")
 public class PushSubscriptionController {
 
     private final WebPushService webPushService;
     private final ReminderDispatchScheduler reminderDispatchScheduler;
+    private final OwnershipService ownershipService;
     private final String dispatchToken;
 
     public PushSubscriptionController(WebPushService webPushService,
                                       ReminderDispatchScheduler reminderDispatchScheduler,
+                                      OwnershipService ownershipService,
                                       @Value("${studyflow.reminders.dispatch-token:}") String dispatchToken) {
         this.webPushService = webPushService;
         this.reminderDispatchScheduler = reminderDispatchScheduler;
+        this.ownershipService = ownershipService;
         this.dispatchToken = dispatchToken != null ? dispatchToken.trim() : "";
     }
 
@@ -50,6 +54,7 @@ public class PushSubscriptionController {
     public ResponseEntity<?> upsertSubscription(@PathVariable int userId,
                                                 @RequestBody PushSubscriptionRequest request,
                                                 @RequestHeader(value = "User-Agent", required = false) String userAgentHeader) {
+        ownershipService.assertSameUser(SecurityUtils.requireCurrentUserId(), userId);
         if (request != null && (request.getUserAgent() == null || request.getUserAgent().isBlank())
                 && userAgentHeader != null && !userAgentHeader.isBlank()) {
             request.setUserAgent(userAgentHeader);
@@ -71,6 +76,7 @@ public class PushSubscriptionController {
     public ResponseEntity<?> deleteSubscription(@PathVariable int userId,
                                                 @RequestParam(value = "endpoint", required = false) String endpointParam,
                                                 @RequestBody(required = false) Map<String, String> body) {
+        ownershipService.assertSameUser(SecurityUtils.requireCurrentUserId(), userId);
         String endpoint = endpointParam;
         if ((endpoint == null || endpoint.isBlank()) && body != null) {
             endpoint = body.get("endpoint");
@@ -91,6 +97,7 @@ public class PushSubscriptionController {
 
     @PostMapping("/users/{userId}/push-subscriptions/test")
     public ResponseEntity<?> sendTestNotification(@PathVariable int userId) {
+        ownershipService.assertSameUser(SecurityUtils.requireCurrentUserId(), userId);
         if (!webPushService.isConfigured()) {
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of(
                     "error", "Web Push notifications are not configured",
