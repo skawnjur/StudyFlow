@@ -58,20 +58,49 @@ export default function ImportVerify({ scheduleId, onClose }) {
   const [parsing, setParsing] = useState(false)
   const [cards, setCards] = useState(null)
   const [saving, setSaving] = useState(false)
+  const [discarding, setDiscarding] = useState(false)
   const [error, setError] = useState('')
   const [confirmLeave, setConfirmLeave] = useState(false)
 
   const active = TABS.find((t) => t.id === tab)
   const canParse = tab === 'text' ? text.trim() !== '' : !!file
   const visible = cards?.filter((c) => !c.removed) ?? []
+  const hasParsedBlocks = (cards?.length ?? 0) > 0
   const setCard = (key, patch) => setCards((cs) => cs.map((c) => (c.key === key ? { ...c, ...patch } : c)))
 
   function handleBack() {
-    if (visible.length > 0 && !confirmLeave) {
+    if (hasParsedBlocks && !confirmLeave) {
       setConfirmLeave(true)
       return
     }
     onClose()
+  }
+
+  async function handleDiscardAndLeave() {
+    if (discarding) return
+    setDiscarding(true)
+    setError('')
+    try {
+      const blocksToDelete = (cards ?? []).flatMap((c) => c.blocks ?? [])
+      const results = await Promise.allSettled(blocksToDelete.map((b) => deleteBlock(b.blockID)))
+      const failedIds = new Set(
+        blocksToDelete.filter((_, idx) => results[idx].status === 'rejected').map((b) => b.blockID),
+      )
+      if (failedIds.size > 0) {
+        setCards((cs) =>
+          (cs ?? [])
+            .map((c) => ({ ...c, blocks: c.blocks.filter((b) => failedIds.has(b.blockID)) }))
+            .filter((c) => c.blocks.length > 0),
+        )
+        setError('Some parsed classes could not be discarded. Please try again.')
+        setDiscarding(false)
+        return
+      }
+      onClose()
+    } catch (e) {
+      setError(e.message || 'Could not discard parsed classes.')
+      setDiscarding(false)
+    }
   }
 
   async function parse() {
@@ -154,15 +183,15 @@ export default function ImportVerify({ scheduleId, onClose }) {
         )}
       </div>
 
-      {confirmLeave && visible.length > 0 && (
+      {confirmLeave && hasParsedBlocks && (
         <div className="imp-leave-bar" role="alert">
-          <span>Leave without confirming? Parsed classes won&rsquo;t be added.</span>
+          <span>Leave without confirming? Parsed classes will be discarded.</span>
           <div className="imp-leave-actions">
-            <button type="button" className="btn btn-outline btn-sm" onClick={() => setConfirmLeave(false)}>
+            <button type="button" className="btn btn-outline btn-sm" disabled={discarding} onClick={() => setConfirmLeave(false)}>
               Stay
             </button>
-            <button type="button" className="btn btn-danger btn-sm" onClick={onClose}>
-              Discard &amp; Leave
+            <button type="button" className="btn btn-danger btn-sm" disabled={discarding} onClick={handleDiscardAndLeave}>
+              {discarding ? 'Discarding...' : 'Discard & Leave'}
             </button>
           </div>
         </div>

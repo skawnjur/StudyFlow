@@ -1,7 +1,7 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import * as usersApi from '../api/users'
 import { useAuth } from '../context/AuthContext'
-import { isGoogleSignInConfigured, signInWithGooglePopup } from '../lib/googleAuth'
+import { isGoogleSignInConfigured, loadGoogleIdentityScript, signInWithGooglePopup } from '../lib/googleAuth'
 import Logo from './Logo'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -43,8 +43,10 @@ export default function LoginPage({ theme = 'light', onToggleTheme }) {
   const [showPassword, setShowPassword] = useState(false)
   const [fieldErrors, setFieldErrors] = useState({})
   const [serverError, setServerError] = useState('')
+  const [errorSource, setErrorSource] = useState(null) // 'submit' | 'google' | 'resend' | null
   const [statusMessage, setStatusMessage] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [busyAction, setBusyAction] = useState(null) // 'submit' | 'google' | 'resend' | null
+  const busy = busyAction !== null
 
   const nameRef = useRef(null)
   const emailRef = useRef(null)
@@ -58,6 +60,13 @@ export default function LoginPage({ theme = 'light', onToggleTheme }) {
   const isPasswordResetFlow = isForgot || isReset
   const needsConfirm = isRegister || isReset
   const showGoogleSignIn = !isPasswordResetFlow && isGoogleSignInConfigured()
+
+  // Preload Google Identity Services before click so popup blockers keep the user-gesture context.
+  useEffect(() => {
+    if (showGoogleSignIn) {
+      loadGoogleIdentityScript().catch(() => {})
+    }
+  }, [showGoogleSignIn])
 
   const confirmMatches = needsConfirm && form.confirm.length > 0 && form.password === form.confirm
   const confirmMismatch = needsConfirm && form.confirm.length > 0 && form.password !== form.confirm
@@ -73,7 +82,10 @@ export default function LoginPage({ theme = 'light', onToggleTheme }) {
         return next
       })
     }
-    if (serverError) setServerError('')
+    if (serverError) {
+      setServerError('')
+      setErrorSource(null)
+    }
   }
 
   function switchMode(next, { keepStatus = false } = {}) {
@@ -81,6 +93,7 @@ export default function LoginPage({ theme = 'light', onToggleTheme }) {
     setMode(next)
     setFieldErrors({})
     setServerError('')
+    setErrorSource(null)
     if (!keepStatus) setStatusMessage('')
     setShowPassword(false)
     if (next === 'forgot' || next === 'login') {
@@ -118,32 +131,36 @@ export default function LoginPage({ theme = 'light', onToggleTheme }) {
       switchMode('forgot')
       return
     }
-    setBusy(true)
+    setBusyAction('resend')
     setServerError('')
+    setErrorSource(null)
     try {
       const res = await usersApi.forgotPassword(email)
       setStatusMessage(res?.message || 'A new 6-digit reset code has been sent if the account exists.')
       codeRef.current?.focus()
     } catch (err) {
       setServerError(err.message || 'Unable to resend code right now. Please try again.')
+      setErrorSource('resend')
     } finally {
-      setBusy(false)
+      setBusyAction(null)
     }
   }
 
   async function handleGoogleSignIn() {
     if (busy) return
-    setBusy(true)
+    setBusyAction('google')
     setFieldErrors({})
     setServerError('')
+    setErrorSource(null)
     setStatusMessage('')
     try {
       const payload = await signInWithGooglePopup()
       await loginWithGoogle(payload)
     } catch (err) {
       setServerError(err.message || 'Unable to sign in with Google right now. Please try again.')
+      setErrorSource('google')
     } finally {
-      setBusy(false)
+      setBusyAction(null)
     }
   }
 
@@ -153,12 +170,14 @@ export default function LoginPage({ theme = 'light', onToggleTheme }) {
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors)
       setServerError('')
+      setErrorSource(null)
       focusFirstError(errors)
       return
     }
-    setBusy(true)
+    setBusyAction('submit')
     setFieldErrors({})
     setServerError('')
+    setErrorSource(null)
     try {
       const email = form.email.trim()
       if (isRegister) {
@@ -184,16 +203,21 @@ export default function LoginPage({ theme = 'light', onToggleTheme }) {
       }
     } catch (err) {
       setServerError(err.message || 'Unable to complete your request right now. Please try again.')
+      setErrorSource('submit')
     } finally {
-      setBusy(false)
+      setBusyAction(null)
     }
   }
 
   const lowerServerError = serverError.toLowerCase()
   const suggestLoginSwitch =
-    isRegister && (lowerServerError.includes('already') || lowerServerError.includes('exists') || lowerServerError.includes('registered'))
+    errorSource === 'submit' &&
+    isRegister &&
+    (lowerServerError.includes('already') || lowerServerError.includes('exists') || lowerServerError.includes('registered'))
   const suggestRegisterSwitch =
-    mode === 'login' && (lowerServerError.includes('invalid') || lowerServerError.includes('not found') || lowerServerError.includes('credentials'))
+    errorSource === 'submit' &&
+    mode === 'login' &&
+    (lowerServerError.includes('invalid') || lowerServerError.includes('not found') || lowerServerError.includes('credentials'))
 
   const passwordDescribedBy = [
     needsConfirm ? 'auth-password-hint' : '',
@@ -209,21 +233,22 @@ export default function LoginPage({ theme = 'light', onToggleTheme }) {
     .filter(Boolean)
     .join(' ') || undefined
 
-  const submitLabel = busy
-    ? isRegister
-      ? 'Creating account...'
-      : isForgot
-        ? 'Sending code...'
-        : isReset
-          ? 'Resetting password...'
-          : 'Logging in...'
-    : isRegister
-      ? 'Create Account'
-      : isForgot
-        ? 'Send Reset Code'
-        : isReset
-          ? 'Reset Password'
-          : 'Log In'
+  const submitLabel =
+    busyAction === 'submit'
+      ? isRegister
+        ? 'Creating account...'
+        : isForgot
+          ? 'Sending code...'
+          : isReset
+            ? 'Resetting password...'
+            : 'Logging in...'
+      : isRegister
+        ? 'Create Account'
+        : isForgot
+          ? 'Send Reset Code'
+          : isReset
+            ? 'Reset Password'
+            : 'Log In'
 
   return (
     <div className="auth-shell">
@@ -532,7 +557,7 @@ export default function LoginPage({ theme = 'light', onToggleTheme }) {
                     d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0A11.995 11.995 0 0 0 1.29 6.62l3.99 3.14C6.23 6.86 8.88 4.75 12 4.75Z"
                   />
                 </svg>
-                <span>Continue with Google</span>
+                <span>{busyAction === 'google' ? 'Signing in with Google...' : 'Continue with Google'}</span>
               </button>
             </>
           )}

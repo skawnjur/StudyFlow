@@ -30,6 +30,9 @@
   color: var(--indigo-dark);
   font-size: 13px;
 }
+[data-theme='dark'] .grid-hint {
+  color: var(--indigo-text);
+}
 .grid-hint-row {
   display: flex;
   align-items: center;
@@ -150,9 +153,9 @@
 }
 .capacity-most-free {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  white-space: nowrap;
 }
 .capacity-day-pill {
   display: inline-flex;

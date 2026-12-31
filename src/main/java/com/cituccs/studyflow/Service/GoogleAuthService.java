@@ -238,7 +238,7 @@ public class GoogleAuthService {
         } catch (IllegalArgumentException ex) {
             throw ex;
         } catch (Exception ex) {
-            log.warn("Error verifying Google access token: {}", ex.getMessage());
+            log.warn("Error verifying Google access token ({})", ex.getClass().getSimpleName());
             throw new IllegalArgumentException("Google sign-in token is invalid or expired. Please try again.");
         }
     }

@@ -21,7 +21,7 @@ import {
 } from '../lib/blockUtils'
 
 const MIN_TIME = minutesToInput(START_HOUR * 60) // "07:00"
-const MAX_TIME = minutesToInput(END_HOUR * 60) // "21:00"
+const MAX_TIME = minutesToInput(END_HOUR * 60) // "22:00"
 const MAX_OVERNIGHT_MINUTES = 12 * 60 // guard against accidental reversed daytime times
 
 // Add / edit / delete one time block.
@@ -124,7 +124,7 @@ export default function BlockDialog({ block, defaults = { day: 'MON', start: '09
       return setError('Overnight blocks cannot exceed 12 hours. Did you swap start and end time?')
     }
     if (isClass && (start < MIN_TIME || end > MAX_TIME)) {
-      return setError('Class times must be between 7:00 AM and 9:00 PM.')
+      return setError('Class times must be between 7:00 AM and 10:00 PM.')
     }
 
     setBusy(true)

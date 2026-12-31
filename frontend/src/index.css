@@ -190,6 +190,12 @@ button:disabled {
   background: var(--danger);
   color: #fff;
 }
+[data-theme='dark'] .btn-danger {
+  background: #dc2626;
+}
+[data-theme='dark'] .btn-danger:hover:not(:disabled) {
+  background: #b91c1c;
+}
 
 .link-button {
   border: 0;
@@ -421,8 +427,8 @@ button:disabled {
   background: rgba(16, 185, 129, 0.14);
   border-color: rgba(52, 211, 153, 0.3);
 }
-.auth-code-input {
-  font-family: var(--font-mono);
+.field input.auth-code-input {
+  font-family: var(--mono);
   font-variant-numeric: tabular-nums;
   font-size: 18px;
   font-weight: 600;

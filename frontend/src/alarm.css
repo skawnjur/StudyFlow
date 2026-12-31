@@ -97,6 +97,9 @@
   font-size: 12px;
   font-weight: 600;
 }
+[data-theme='dark'] .toast-btn-stop {
+  background: #dc2626;
+}
 
 .toast-btn-stop:hover {
   filter: brightness(0.92);

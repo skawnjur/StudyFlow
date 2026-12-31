@@ -42,11 +42,11 @@ public class EmailService {
                 : "StudyFlow <onboarding@resend.dev>";
 
         if (isProdProfile(activeProfiles)) {
-            if ("console".equals(this.provider) || "mock".equals(this.provider)) {
+            if (!"resend".equals(this.provider)) {
                 throw new IllegalStateException(
-                        "MAIL_PROVIDER cannot be 'console' or 'mock' in production. Configure MAIL_PROVIDER=resend and RESEND_API_KEY.");
+                        "MAIL_PROVIDER must be 'resend' in production (got '" + this.provider + "'). Configure MAIL_PROVIDER=resend and RESEND_API_KEY.");
             }
-            if ("resend".equals(this.provider) && this.resendApiKey.isBlank()) {
+            if (this.resendApiKey.isBlank()) {
                 throw new IllegalStateException(
                         "RESEND_API_KEY must be set when MAIL_PROVIDER=resend in production.");
             }

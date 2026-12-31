@@ -27,9 +27,40 @@ export function loadGoogleIdentityScript() {
   scriptPromise = new Promise((resolve, reject) => {
     const existing = document.querySelector(`script[src="${GSI_SCRIPT_SRC}"]`)
     if (existing) {
-      existing.addEventListener('load', () => resolve(window.google?.accounts), { once: true })
-      existing.addEventListener('error', () => reject(new Error('Could not load Google Sign-In script.')), { once: true })
-      return
+      if (existing.dataset.gsiLoaded === 'true') {
+        if (window.google?.accounts) {
+          resolve(window.google.accounts)
+          return
+        }
+        // Stale script tag finished loading without initializing GIS; remove and reload cleanly.
+        existing.remove()
+      } else if (existing.dataset.gsiFailed === 'true') {
+        existing.remove()
+      } else {
+        existing.addEventListener(
+          'load',
+          () => {
+            if (window.google?.accounts) {
+              resolve(window.google.accounts)
+            } else {
+              existing.remove()
+              scriptPromise = null
+              reject(new Error('Google Sign-In failed to initialize.'))
+            }
+          },
+          { once: true },
+        )
+        existing.addEventListener(
+          'error',
+          () => {
+            existing.remove()
+            scriptPromise = null
+            reject(new Error('Could not reach Google Sign-In. Check your internet connection.'))
+          },
+          { once: true },
+        )
+        return
+      }
     }
 
     const script = document.createElement('script')
@@ -37,15 +68,18 @@ export function loadGoogleIdentityScript() {
     script.async = true
     script.defer = true
     script.onload = () => {
+      script.dataset.gsiLoaded = 'true'
       if (window.google?.accounts) {
         resolve(window.google.accounts)
       } else {
+        script.dataset.gsiFailed = 'true'
         script.remove()
         scriptPromise = null
         reject(new Error('Google Sign-In failed to initialize.'))
       }
     }
     script.onerror = () => {
+      script.dataset.gsiFailed = 'true'
       script.remove()
       scriptPromise = null
       reject(new Error('Could not reach Google Sign-In. Check your internet connection.'))
