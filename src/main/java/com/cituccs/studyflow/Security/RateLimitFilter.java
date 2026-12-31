@@ -73,7 +73,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
         String bucketKey = null;
         int limit = 0;
 
-        if ("/api/users/login".equals(path) || "/api/users/register".equals(path)) {
+        if ("/api/users/login".equals(path)
+                || "/api/users/register".equals(path)
+                || "/api/users/google".equals(path)
+                || "/api/users/forgot-password".equals(path)
+                || "/api/users/reset-password".equals(path)) {
             bucketKey = "auth:" + resolveClientIp(request);
             limit = authLimitPerWindow;
         } else if (OCR_SUBMIT_PATH.matcher(path).matches()) {

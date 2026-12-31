@@ -84,7 +84,7 @@ public class UserService {
 
         User user = userOpt.get();
         String storedHash = user.getPasswordHash();
-        if (storedHash == null || storedHash.isBlank()) {
+        if (!user.hasUsablePassword()) {
             return Optional.empty();
         }
 

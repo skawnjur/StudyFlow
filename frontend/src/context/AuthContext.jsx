@@ -115,6 +115,12 @@ export function AuthProvider({ children }) {
     [signIn],
   )
 
+  // Sign in (or auto-register / auto-link) using a verified Google credential or access token.
+  const loginWithGoogle = useCallback(
+    async (payload) => signIn(await usersApi.loginWithGoogle(payload)),
+    [signIn],
+  )
+
   const logout = useCallback(async () => {
     signingOutRef.current = true
     try {
@@ -133,8 +139,8 @@ export function AuthProvider({ children }) {
   }, [clearSession])
 
   const value = useMemo(
-    () => ({ user, login, register, logout, registerBeforeLogout }),
-    [user, login, register, logout, registerBeforeLogout],
+    () => ({ user, login, register, loginWithGoogle, logout, registerBeforeLogout }),
+    [user, login, register, loginWithGoogle, logout, registerBeforeLogout],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

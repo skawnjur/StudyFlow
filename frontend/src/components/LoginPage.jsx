@@ -1,23 +1,31 @@
 import { useRef, useState } from 'react'
+import * as usersApi from '../api/users'
 import { useAuth } from '../context/AuthContext'
 import Logo from './Logo'
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const CODE_RE = /^\d{6}$/
 
-function validateForm(form, isRegister) {
+function validateForm(form, mode) {
   const errors = {}
-  if (isRegister && !form.fullName.trim()) {
+  if (mode === 'register' && !form.fullName.trim()) {
     errors.fullName = 'Please enter your full name.'
   }
   if (!EMAIL_RE.test(form.email.trim())) {
     errors.email = 'Please enter a valid email address.'
   }
+  if (mode === 'forgot') {
+    return errors
+  }
+  if (mode === 'reset' && !CODE_RE.test(form.code.trim())) {
+    errors.code = 'Enter the 6-digit code sent to your email.'
+  }
   if (!form.password) {
-    errors.password = 'Please enter your password.'
-  } else if (isRegister && form.password.length < 6) {
+    errors.password = mode === 'reset' ? 'Please enter a new password.' : 'Please enter your password.'
+  } else if ((mode === 'register' || mode === 'reset') && form.password.length < 6) {
     errors.password = 'Password must be at least 6 characters.'
   }
-  if (isRegister) {
+  if (mode === 'register' || mode === 'reset') {
     if (!form.confirm) {
       errors.confirm = 'Please confirm your password.'
     } else if (form.password !== form.confirm) {
@@ -29,25 +37,32 @@ function validateForm(form, isRegister) {
 
 export default function LoginPage({ theme = 'light', onToggleTheme }) {
   const { login, register } = useAuth()
-  const [mode, setMode] = useState('login') // 'login' | 'register'
-  const [form, setForm] = useState({ fullName: '', email: '', password: '', confirm: '' })
+  const [mode, setMode] = useState('login') // 'login' | 'register' | 'forgot' | 'reset'
+  const [form, setForm] = useState({ fullName: '', email: '', code: '', password: '', confirm: '' })
   const [showPassword, setShowPassword] = useState(false)
-  const [showResetHelp, setShowResetHelp] = useState(false)
   const [fieldErrors, setFieldErrors] = useState({})
   const [serverError, setServerError] = useState('')
+  const [statusMessage, setStatusMessage] = useState('')
   const [busy, setBusy] = useState(false)
 
   const nameRef = useRef(null)
   const emailRef = useRef(null)
+  const codeRef = useRef(null)
   const passwordRef = useRef(null)
   const confirmRef = useRef(null)
 
   const isRegister = mode === 'register'
-  const confirmMatches = isRegister && form.confirm.length > 0 && form.password === form.confirm
-  const confirmMismatch = isRegister && form.confirm.length > 0 && form.password !== form.confirm
+  const isForgot = mode === 'forgot'
+  const isReset = mode === 'reset'
+  const isPasswordResetFlow = isForgot || isReset
+  const needsConfirm = isRegister || isReset
+
+  const confirmMatches = needsConfirm && form.confirm.length > 0 && form.password === form.confirm
+  const confirmMismatch = needsConfirm && form.confirm.length > 0 && form.password !== form.confirm
 
   const setField = (key) => (e) => {
-    const value = e.target.value
+    const raw = e.target.value
+    const value = key === 'code' ? raw.replace(/\D/g, '').slice(0, 6) : raw
     setForm((f) => ({ ...f, [key]: value }))
     if (fieldErrors[key]) {
       setFieldErrors((prev) => {
@@ -59,17 +74,22 @@ export default function LoginPage({ theme = 'light', onToggleTheme }) {
     if (serverError) setServerError('')
   }
 
-  function switchMode(next) {
+  function switchMode(next, { keepStatus = false } = {}) {
     if (next === mode || busy) return
     setMode(next)
     setFieldErrors({})
     setServerError('')
+    if (!keepStatus) setStatusMessage('')
     setShowPassword(false)
-    setShowResetHelp(false)
+    if (next === 'forgot' || next === 'login') {
+      setForm((f) => ({ ...f, code: '', password: '', confirm: '' }))
+    }
     requestAnimationFrame(() => {
       if (next === 'register') {
         nameRef.current?.focus()
-      } else if (!form.email.trim()) {
+      } else if (next === 'reset') {
+        codeRef.current?.focus()
+      } else if (next === 'forgot' || !form.email.trim()) {
         emailRef.current?.focus()
       } else {
         passwordRef.current?.focus()
@@ -81,6 +101,7 @@ export default function LoginPage({ theme = 'light', onToggleTheme }) {
     const order = [
       ['fullName', nameRef],
       ['email', emailRef],
+      ['code', codeRef],
       ['password', passwordRef],
       ['confirm', confirmRef],
     ]
@@ -88,9 +109,29 @@ export default function LoginPage({ theme = 'light', onToggleTheme }) {
     hit?.[1].current?.focus()
   }
 
+  async function handleResendCode() {
+    if (busy) return
+    const email = form.email.trim()
+    if (!EMAIL_RE.test(email)) {
+      switchMode('forgot')
+      return
+    }
+    setBusy(true)
+    setServerError('')
+    try {
+      const res = await usersApi.forgotPassword(email)
+      setStatusMessage(res?.message || 'A new 6-digit reset code has been sent if the account exists.')
+      codeRef.current?.focus()
+    } catch (err) {
+      setServerError(err.message || 'Unable to resend code right now. Please try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function handleSubmit(e) {
     e.preventDefault()
-    const errors = validateForm(form, isRegister)
+    const errors = validateForm(form, mode)
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors)
       setServerError('')
@@ -102,11 +143,29 @@ export default function LoginPage({ theme = 'light', onToggleTheme }) {
     setServerError('')
     try {
       const email = form.email.trim()
-      if (isRegister) await register(form.fullName.trim(), email, form.password)
-      else await login(email, form.password)
-      // on success AuthContext sets the user and App swaps to the dashboard
+      if (isRegister) {
+        await register(form.fullName.trim(), email, form.password)
+      } else if (isForgot) {
+        const res = await usersApi.forgotPassword(email)
+        setStatusMessage(res?.message || 'If an account exists for that email, a 6-digit reset code has been sent.')
+        setMode('reset')
+        setForm((f) => ({ ...f, code: '', password: '', confirm: '' }))
+        requestAnimationFrame(() => codeRef.current?.focus())
+      } else if (isReset) {
+        const res = await usersApi.resetPassword({
+          email,
+          code: form.code.trim(),
+          newPassword: form.password,
+        })
+        setStatusMessage(res?.message || 'Your password has been reset. You can now log in.')
+        setMode('login')
+        setForm((f) => ({ ...f, code: '', password: '', confirm: '' }))
+        requestAnimationFrame(() => passwordRef.current?.focus())
+      } else {
+        await login(email, form.password)
+      }
     } catch (err) {
-      setServerError(err.message || 'Unable to sign in right now. Please try again.')
+      setServerError(err.message || 'Unable to complete your request right now. Please try again.')
     } finally {
       setBusy(false)
     }
@@ -116,10 +175,10 @@ export default function LoginPage({ theme = 'light', onToggleTheme }) {
   const suggestLoginSwitch =
     isRegister && (lowerServerError.includes('already') || lowerServerError.includes('exists') || lowerServerError.includes('registered'))
   const suggestRegisterSwitch =
-    !isRegister && (lowerServerError.includes('invalid') || lowerServerError.includes('not found') || lowerServerError.includes('credentials'))
+    mode === 'login' && (lowerServerError.includes('invalid') || lowerServerError.includes('not found') || lowerServerError.includes('credentials'))
 
   const passwordDescribedBy = [
-    isRegister ? 'auth-password-hint' : '',
+    needsConfirm ? 'auth-password-hint' : '',
     fieldErrors.password ? 'auth-password-error' : '',
   ]
     .filter(Boolean)
@@ -131,6 +190,22 @@ export default function LoginPage({ theme = 'light', onToggleTheme }) {
   ]
     .filter(Boolean)
     .join(' ') || undefined
+
+  const submitLabel = busy
+    ? isRegister
+      ? 'Creating account...'
+      : isForgot
+        ? 'Sending code...'
+        : isReset
+          ? 'Resetting password...'
+          : 'Logging in...'
+    : isRegister
+      ? 'Create Account'
+      : isForgot
+        ? 'Send Reset Code'
+        : isReset
+          ? 'Reset Password'
+          : 'Log In'
 
   return (
     <div className="auth-shell">
@@ -167,30 +242,44 @@ export default function LoginPage({ theme = 'light', onToggleTheme }) {
         <section className="auth-card" aria-labelledby="auth-title">
           <div className="auth-brand">
             <Logo size={40} />
-            <h1 id="auth-title">StudyFlow</h1>
-            <p>Plan your week. Own your semester.</p>
+            <h1 id="auth-title">{isPasswordResetFlow ? 'Reset Password' : 'StudyFlow'}</h1>
+            <p>
+              {isForgot
+                ? 'Enter your email and we will send a 6-digit reset code.'
+                : isReset
+                  ? `Enter the 6-digit code sent to ${form.email.trim() || 'your email'}.`
+                  : 'Plan your week. Own your semester.'}
+            </p>
           </div>
 
-          <div className="segmented" role="group" aria-label="Authentication mode">
-            <button
-              type="button"
-              aria-pressed={!isRegister}
-              className={!isRegister ? 'active' : ''}
-              disabled={busy}
-              onClick={() => switchMode('login')}
-            >
-              Log In
-            </button>
-            <button
-              type="button"
-              aria-pressed={isRegister}
-              className={isRegister ? 'active' : ''}
-              disabled={busy}
-              onClick={() => switchMode('register')}
-            >
-              Create Account
-            </button>
-          </div>
+          {!isPasswordResetFlow && (
+            <div className="segmented" role="group" aria-label="Authentication mode">
+              <button
+                type="button"
+                aria-pressed={mode === 'login'}
+                className={mode === 'login' ? 'active' : ''}
+                disabled={busy}
+                onClick={() => switchMode('login')}
+              >
+                Log In
+              </button>
+              <button
+                type="button"
+                aria-pressed={isRegister}
+                className={isRegister ? 'active' : ''}
+                disabled={busy}
+                onClick={() => switchMode('register')}
+              >
+                Create Account
+              </button>
+            </div>
+          )}
+
+          {statusMessage && (
+            <div className="auth-success" role="status">
+              {statusMessage}
+            </div>
+          )}
 
           <form className="auth-form" onSubmit={handleSubmit} noValidate aria-busy={busy}>
             {isRegister && (
@@ -219,92 +308,117 @@ export default function LoginPage({ theme = 'light', onToggleTheme }) {
               </div>
             )}
 
-            <div className="field">
-              <label htmlFor="auth-email">Email Address</label>
-              <input
-                ref={emailRef}
-                id="auth-email"
-                type="email"
-                inputMode="email"
-                autoComplete="email"
-                autoCapitalize="none"
-                spellCheck={false}
-                placeholder="name@university.edu or personal email"
-                value={form.email}
-                onChange={setField('email')}
-                disabled={busy}
-                aria-required="true"
-                aria-invalid={Boolean(fieldErrors.email)}
-                aria-describedby={fieldErrors.email ? 'auth-email-error' : undefined}
-                className={fieldErrors.email ? 'is-invalid' : undefined}
-              />
-              {fieldErrors.email && (
-                <p id="auth-email-error" className="field-error" role="alert">
-                  {fieldErrors.email}
-                </p>
-              )}
-            </div>
-
-            <div className="field">
-              <div className="field-label-row">
-                <label htmlFor="auth-password">Password</label>
-                {!isRegister && (
-                  <button
-                    type="button"
-                    className="link-button auth-forgot-link"
-                    aria-expanded={showResetHelp}
-                    aria-controls="auth-reset-help"
-                    onClick={() => setShowResetHelp((v) => !v)}
-                  >
-                    Forgot password?
-                  </button>
-                )}
-              </div>
-              <div className={`input-with-action${fieldErrors.password ? ' is-invalid' : ''}`}>
+            {!isReset && (
+              <div className="field">
+                <label htmlFor="auth-email">Email Address</label>
                 <input
-                  ref={passwordRef}
-                  id="auth-password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete={isRegister ? 'new-password' : 'current-password'}
-                  placeholder={isRegister ? 'Create a password' : 'Enter your password'}
-                  value={form.password}
-                  onChange={setField('password')}
+                  ref={emailRef}
+                  id="auth-email"
+                  type="email"
+                  inputMode="email"
+                  autoComplete="email"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  placeholder="name@university.edu or personal email"
+                  value={form.email}
+                  onChange={setField('email')}
                   disabled={busy}
                   aria-required="true"
-                  aria-invalid={Boolean(fieldErrors.password)}
-                  aria-describedby={passwordDescribedBy}
+                  aria-invalid={Boolean(fieldErrors.email)}
+                  aria-describedby={fieldErrors.email ? 'auth-email-error' : undefined}
+                  className={fieldErrors.email ? 'is-invalid' : undefined}
                 />
-                <button
-                  type="button"
-                  className="link-button auth-toggle-pw"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  aria-pressed={showPassword}
-                  disabled={busy}
-                  onClick={() => setShowPassword((v) => !v)}
-                >
-                  {showPassword ? 'Hide' : 'Show'}
-                </button>
+                {fieldErrors.email && (
+                  <p id="auth-email-error" className="field-error" role="alert">
+                    {fieldErrors.email}
+                  </p>
+                )}
               </div>
-              {isRegister && (
-                <p id="auth-password-hint" className="form-hint muted">
-                  At least 6 characters.
-                </p>
-              )}
-              {fieldErrors.password && (
-                <p id="auth-password-error" className="field-error" role="alert">
-                  {fieldErrors.password}
-                </p>
-              )}
-              {!isRegister && showResetHelp && (
-                <p id="auth-reset-help" className="auth-help">
-                  Self-service password reset is not available yet. Contact your StudyFlow administrator or create a new account if needed.
-                </p>
-              )}
-            </div>
+            )}
 
-            {isRegister && (
+            {isReset && (
               <div className="field">
-                <label htmlFor="auth-confirm">Confirm Password</label>
+                <label htmlFor="auth-reset-code">6-Digit Reset Code</label>
+                <input
+                  ref={codeRef}
+                  id="auth-reset-code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  placeholder="000000"
+                  value={form.code}
+                  onChange={setField('code')}
+                  disabled={busy}
+                  aria-required="true"
+                  aria-invalid={Boolean(fieldErrors.code)}
+                  aria-describedby={fieldErrors.code ? 'auth-code-error' : undefined}
+                  className={`auth-code-input${fieldErrors.code ? ' is-invalid' : ''}`}
+                />
+                {fieldErrors.code && (
+                  <p id="auth-code-error" className="field-error" role="alert">
+                    {fieldErrors.code}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {!isForgot && (
+              <div className="field">
+                <div className="field-label-row">
+                  <label htmlFor="auth-password">{isReset ? 'New Password' : 'Password'}</label>
+                  {mode === 'login' && (
+                    <button
+                      type="button"
+                      className="link-button auth-forgot-link"
+                      disabled={busy}
+                      onClick={() => switchMode('forgot')}
+                    >
+                      Forgot password?
+                    </button>
+                  )}
+                </div>
+                <div className={`input-with-action${fieldErrors.password ? ' is-invalid' : ''}`}>
+                  <input
+                    ref={passwordRef}
+                    id="auth-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete={needsConfirm ? 'new-password' : 'current-password'}
+                    placeholder={isReset ? 'Choose a new password' : isRegister ? 'Create a password' : 'Enter your password'}
+                    value={form.password}
+                    onChange={setField('password')}
+                    disabled={busy}
+                    aria-required="true"
+                    aria-invalid={Boolean(fieldErrors.password)}
+                    aria-describedby={passwordDescribedBy}
+                  />
+                  <button
+                    type="button"
+                    className="link-button auth-toggle-pw"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-pressed={showPassword}
+                    disabled={busy}
+                    onClick={() => setShowPassword((v) => !v)}
+                  >
+                    {showPassword ? 'Hide' : 'Show'}
+                  </button>
+                </div>
+                {needsConfirm && (
+                  <p id="auth-password-hint" className="form-hint muted">
+                    At least 6 characters.
+                  </p>
+                )}
+                {fieldErrors.password && (
+                  <p id="auth-password-error" className="field-error" role="alert">
+                    {fieldErrors.password}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {needsConfirm && (
+              <div className="field">
+                <label htmlFor="auth-confirm">{isReset ? 'Confirm New Password' : 'Confirm Password'}</label>
                 <input
                   ref={confirmRef}
                   id="auth-confirm"
@@ -354,8 +468,21 @@ export default function LoginPage({ theme = 'light', onToggleTheme }) {
             )}
 
             <button type="submit" className="btn btn-primary btn-lg" disabled={busy}>
-              {busy ? (isRegister ? 'Creating account...' : 'Logging in...') : isRegister ? 'Create Account' : 'Log In'}
+              {submitLabel}
             </button>
+
+            {isPasswordResetFlow && (
+              <div className="auth-sub-actions">
+                <button type="button" className="link-button" disabled={busy} onClick={() => switchMode('login')}>
+                  &larr; Back to Log In
+                </button>
+                {isReset && (
+                  <button type="button" className="link-button" disabled={busy} onClick={handleResendCode}>
+                    Resend code
+                  </button>
+                )}
+              </div>
+            )}
           </form>
 
           <p className="auth-footnote">Built for university students. Your schedule stays private.</p>

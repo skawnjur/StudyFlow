@@ -71,7 +71,12 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/", "/api/health", "/api/push/vapid-public-key").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/users/register", "/api/users/login").permitAll()
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/users/register",
+                                "/api/users/login",
+                                "/api/users/google",
+                                "/api/users/forgot-password",
+                                "/api/users/reset-password").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/internal/reminders/dispatch").permitAll()
                         .anyRequest().authenticated()
                 )

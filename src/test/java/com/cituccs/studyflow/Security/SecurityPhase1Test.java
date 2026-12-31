@@ -14,6 +14,8 @@ import com.cituccs.studyflow.Repository.ReminderRepository;
 import com.cituccs.studyflow.Repository.ScheduleRepository;
 import com.cituccs.studyflow.Repository.TimeBlockRepository;
 import com.cituccs.studyflow.Repository.UserRepository;
+import com.cituccs.studyflow.Service.GoogleAuthService;
+import com.cituccs.studyflow.Service.PasswordResetService;
 import com.cituccs.studyflow.Service.ReminderService;
 import com.cituccs.studyflow.Service.ScheduleService;
 import com.cituccs.studyflow.Service.TimeBlockService;
@@ -199,7 +201,8 @@ class SecurityPhase1Test {
 
     @Test
     void registerEndpointIgnoresCallerSuppliedUserIdAndReturnsJwt() throws Exception {
-        MockMvc userMvc = MockMvcBuilders.standaloneSetup(new UserController(userService, jwtService))
+        MockMvc userMvc = MockMvcBuilders.standaloneSetup(
+                        new UserController(userService, jwtService, mock(PasswordResetService.class), mock(GoogleAuthService.class)))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .build();
 

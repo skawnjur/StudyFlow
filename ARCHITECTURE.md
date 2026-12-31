@@ -12,6 +12,7 @@ Reference snapshot of StudyFlow's current architecture, verified directly from t
 - **External Integrations:**
   - **Gemini REST API** (`GeminiOcrService`): configured via `AI_PROVIDER=gemini|mock`, `GEMINI_API_KEY`, and `GEMINI_MODEL` (default `gemini-3.5-flash-lite`).
   - **Web Push / VAPID** (`WebPushService`): configured via `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT`.
+  - **Transactional Email** (`EmailService`): configured via `MAIL_PROVIDER=console|resend`, `RESEND_API_KEY`, and `MAIL_FROM` (sends 6-digit password reset codes; defaults to `console` locally).
 
 ```mermaid
 flowchart LR
@@ -29,13 +30,14 @@ Hibernate manages schema updates with `spring.jpa.hibernate.ddl-auto=update`.
 
 | Entity / Table | Primary Key | Key Columns | Notes |
 | :--- | :--- | :--- | :--- |
-| `User` (`user`) | `userID` | `email` (unique), `passwordHash` (`WRITE_ONLY`), `fullName` | `@OneToMany schedules` (cascade all, orphan removal) |
+| `User` (`user`) | `userID` | `email` (unique), `passwordHash` (`WRITE_ONLY`), `fullName`, `googleSub` (`@JsonIgnore`, unique), `authProvider` (`LOCAL`/`GOOGLE`/`BOTH`) | `@OneToMany schedules` (cascade all, orphan removal); Google-only accounts store an unusable sentinel in `passwordHash` |
 | `Schedule` (`schedule`) | `scheduleID` | `user_id` (FK), `title`, `isActive`, `createdAt` | Only one schedule is active per user at a time |
 | `TimeBlock` (`time_block`) | `blockID` | `schedule_id` (plain `int`), `blockType`, `courseCode`, `title`, `dayOfWeek` (`MON`–`SUN`), `startTime`, `endTime`, `roomLocation`, `priorityLevel` (`HIGH`/`MED`/`LOW`/`NONE`), `colorHex`, `isVerified` | **Recurring weekly template** — no calendar dates, no block-level completion flag, no session history table |
 | `BlockNote` (`block_note`) | `noteID` | `block_id` (plain `int`), `content`, `isCompleted` | Per-block checklist items |
 | `Reminder` (`reminder`) | `reminderID` | `block_id` (plain `int`), `offsetMinutes`, `anchor` (`START`/`END`), `isSent`, `lastTriggeredForDate`, `lastTriggeredAt` | Tracks last sent occurrence date to prevent duplicate pushes |
 | `SubmittedSchedule` (`submitted_schedule`) | `submissionID` | `schedule_id` (plain `int`), `inputFormat`, `filePathOrText` (`TEXT`), `rawAiJson` (`MEDIUMTEXT`), `parsingStatus`, `errorMessage`, `submittedAt`, `@Transient parsedBlocks` | Stores OCR import history; `parsedBlocks` is repopulated from `rawAiJson` |
 | `PushSubscription` (`push_subscription`) | `subscriptionID` | `user_id` (plain `int`), `endpoint`, `endpoint_hash` (SHA-256 unique), `p256dh`, `auth`, `timezone`, `user_agent`, `created_at`, `updated_at` | Indexed on `user_id`; `endpoint_hash` keeps uniqueness within MySQL key limits |
+| `PasswordResetToken` (`password_reset_token`) | `tokenID` | `user_id` (plain `int`), `code_hash` (SHA-256), `expires_at`, `used_at`, `attempt_count`, `created_at` | Single-use 15-minute reset codes; max 5 failed attempts before lockout |
 
 > **Cascade Deletes:** Because child entities store plain `int` foreign IDs (`schedule_id`, `block_id`) instead of JPA `@ManyToOne` mappings, `ScheduleService.deleteSchedule()` and `TimeBlockService.deleteBlock()` manually cascade-delete child rows inside `@Transactional` methods.
 
@@ -50,6 +52,9 @@ Package root: `com.cituccs.studyflow` (`Controller/`, `Service/`, `Repository/`,
 | `HealthController` | `GET /`, `GET /api/health` | Service health check (public) |
 | `UserController` | `POST /api/users/register` | Register a new student account (BCrypt hash + returns `{ token, user }`) |
 | `UserController` | `POST /api/users/login` | Sign in with email and `password` (alias `passwordHash`); returns `{ token, user }` |
+| `UserController` | `POST /api/users/google` | Verify Google Sign-In (`credential` ID token or `accessToken`), auto-link/create user, return `{ token, user }` |
+| `UserController` | `POST /api/users/forgot-password` | Request a 6-digit password reset code (rate-limited, anti-enumeration) |
+| `UserController` | `POST /api/users/reset-password` | Verify 6-digit reset code and update password with BCrypt (rate-limited) |
 | `UserController` | `GET /api/users/me` | Verify active JWT and return the authenticated user (`401` if invalid/deleted) |
 | `ScheduleController` | `POST /api/users/{userId}/schedules` | Create a new schedule and set it active |
 | `ScheduleController` | `GET /api/users/{userId}/schedules` | List schedules for a user |
@@ -115,6 +120,7 @@ When signed in, `App.jsx` mounts:
 - **`lib/blockUtils.js`:** Grid constants (`START_HOUR = 7`, `END_HOUR = 22`, `HOUR_PX = 56`, `MIN_BLOCK_PX = 24`, `QUICK_MAX_MINUTES = 30`, `WAKING_HOURS_PER_DAY = 16`, `DAY_WAKING_MINUTES = 960`, `WEEKLY_WAKING_MINUTES = 6720`, `REALISTIC_STUDY_RATIO = 0.6`, `STUDY_MULTIPLIER_BY_PRIORITY`), time helpers (`toMinutes`, `formatTime`, `formatHours`, `minutesToInput`), `isQuickBlock()`, `splitQuickBlocks()`, `gridBounds()`, `layoutDay()` (side-by-side lane placement for overlapping blocks), `normalizeBlockType()` (handles `PERS` + `PERSONAL`), `mergeIntervals()`, `getStudyMultiplier()`, and `computeWeeklyCapacity()` (recommended study target, study gap, `underplanned` status, and `dailyFree` breakdown).
 - **`lib/pomodoro.js`:** Pure timer math with `PRESETS` (`25-5`, `45-10`, and `lite-20`), `buildPlan()`, `createSession()`, timestamp-based `getProgress()`, `canFinishEarly()`, and `formatChecklistRecap()`.
 - **`lib/notifications.js` & `lib/soundAlert.js`:** Browser notification/Web Push subscription helpers and Web Audio chimes/alarm loops.
+- **`lib/googleAuth.js`:** Google Identity Services (GIS) helper (`isGoogleSignInConfigured()`, `signInWithGooglePopup()`, `renderOfficialGoogleButton()`) configured via `VITE_GOOGLE_CLIENT_ID`.
 
 ### Client-Side Alerts & Storage
 
