@@ -60,13 +60,14 @@ class GoogleAuthServiceTest {
     }
 
     @Test
-    void autoLinksExistingLocalAccountWithSameVerifiedEmail() {
+    void autoLinksExistingVerifiedLocalAccountAndPreservesPassword() {
         User existingLocal = new User();
         existingLocal.setUserID(9);
         existingLocal.setEmail("juan@gmail.com");
         existingLocal.setFullName("Juan");
         existingLocal.setPasswordHash(new BCryptPasswordEncoder(4).encode("myPassword123"));
         existingLocal.setAuthProvider("LOCAL");
+        existingLocal.setEmailVerified(true);
 
         GoogleAuthService service = new GoogleAuthService(
                 userRepository,
@@ -86,11 +87,44 @@ class GoogleAuthServiceTest {
         assertEquals(9, linked.getUserID());
         assertEquals("google-sub-9", linked.getGoogleSub());
         assertEquals("BOTH", linked.getAuthProvider());
+        assertTrue(linked.isEmailVerified());
         assertTrue(linked.hasUsablePassword());
 
         ArgumentCaptor<User> savedCaptor = ArgumentCaptor.forClass(User.class);
         verify(userRepository).save(savedCaptor.capture());
         assertEquals("google-sub-9", savedCaptor.getValue().getGoogleSub());
+    }
+
+    @Test
+    void wipesUnverifiedLocalPasswordOnGoogleLinkToPreventPreAccountTakeover() {
+        User preRegistered = new User();
+        preRegistered.setUserID(15);
+        preRegistered.setEmail("victim@gmail.com");
+        preRegistered.setFullName("Attacker Name");
+        preRegistered.setPasswordHash(new BCryptPasswordEncoder(4).encode("attackerPass123"));
+        preRegistered.setAuthProvider("LOCAL");
+        preRegistered.setEmailVerified(false);
+
+        GoogleAuthService service = new GoogleAuthService(
+                userRepository,
+                TEST_CLIENT_ID,
+                req -> new GoogleAuthService.GoogleProfile("victim-google-sub", "victim@gmail.com", true, "Real Victim")
+        );
+
+        when(userRepository.findByGoogleSub("victim-google-sub")).thenReturn(Optional.empty());
+        when(userRepository.findByEmailIgnoreCase("victim@gmail.com")).thenReturn(Optional.of(preRegistered));
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        GoogleLoginRequest request = new GoogleLoginRequest();
+        request.setCredential("valid-google-id-token");
+
+        User linked = service.authenticate(request);
+
+        assertEquals("victim-google-sub", linked.getGoogleSub());
+        assertEquals("GOOGLE", linked.getAuthProvider());
+        assertTrue(linked.isEmailVerified());
+        assertEquals(User.UNUSABLE_PASSWORD_SENTINEL, linked.getPasswordHash());
+        assertFalse(linked.hasUsablePassword());
     }
 
     @Test

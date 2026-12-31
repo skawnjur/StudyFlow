@@ -33,12 +33,24 @@ public class EmailService {
     public EmailService(@Value("${studyflow.mail.provider:console}") String provider,
                         @Value("${studyflow.mail.resend.api-key:}") String resendApiKey,
                         @Value("${studyflow.mail.from:StudyFlow <onboarding@resend.dev>}") String fromAddress,
-                        @Value("${studyflow.mail.resend.base-url:https://api.resend.com}") String baseUrl) {
+                        @Value("${studyflow.mail.resend.base-url:https://api.resend.com}") String baseUrl,
+                        @Value("${spring.profiles.active:}") String activeProfiles) {
         this.provider = provider != null ? provider.trim().toLowerCase(Locale.ENGLISH) : "console";
         this.resendApiKey = resendApiKey != null ? resendApiKey.trim() : "";
         this.fromAddress = (fromAddress != null && !fromAddress.isBlank())
                 ? fromAddress.trim()
                 : "StudyFlow <onboarding@resend.dev>";
+
+        if (isProdProfile(activeProfiles)) {
+            if ("console".equals(this.provider) || "mock".equals(this.provider)) {
+                throw new IllegalStateException(
+                        "MAIL_PROVIDER cannot be 'console' or 'mock' in production. Configure MAIL_PROVIDER=resend and RESEND_API_KEY.");
+            }
+            if ("resend".equals(this.provider) && this.resendApiKey.isBlank()) {
+                throw new IllegalStateException(
+                        "RESEND_API_KEY must be set when MAIL_PROVIDER=resend in production.");
+            }
+        }
 
         HttpClient httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
@@ -108,6 +120,18 @@ public class EmailService {
             // Log server-side without revealing email delivery failures to callers (preserves anti-enumeration).
             log.error("Failed to send password reset email via Resend for {}: {}", toEmail, ex.getMessage());
         }
+    }
+
+    private static boolean isProdProfile(String activeProfiles) {
+        if (activeProfiles == null || activeProfiles.isBlank()) {
+            return false;
+        }
+        for (String p : activeProfiles.split(",")) {
+            if ("prod".equalsIgnoreCase(p.trim()) || "production".equalsIgnoreCase(p.trim())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String escapeHtml(String raw) {

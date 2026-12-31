@@ -43,21 +43,42 @@ public class JwtService {
     @Autowired
     public JwtService(ObjectMapper objectMapper,
                       @Value("${studyflow.security.jwt.secret:}") String configuredSecret,
-                      @Value("${studyflow.security.jwt.expiration-hours:24}") long expirationHours) {
-        this(objectMapper, configuredSecret, expirationHours, Clock.systemUTC());
+                      @Value("${studyflow.security.jwt.expiration-hours:24}") long expirationHours,
+                      @Value("${spring.profiles.active:}") String activeProfiles) {
+        this(objectMapper, configuredSecret, expirationHours, Clock.systemUTC(), isProdProfile(activeProfiles));
     }
 
     JwtService(ObjectMapper objectMapper, String configuredSecret, long expirationHours, Clock clock) {
+        this(objectMapper, configuredSecret, expirationHours, clock, false);
+    }
+
+    JwtService(ObjectMapper objectMapper, String configuredSecret, long expirationHours, Clock clock, boolean prodMode) {
         this.objectMapper = objectMapper;
         this.clock = clock != null ? clock : Clock.systemUTC();
         long safeHours = expirationHours > 0 ? expirationHours : 24;
         this.expiration = Duration.ofHours(safeHours);
-        this.signingKey = resolveSigningKey(configuredSecret);
+        this.signingKey = resolveSigningKey(configuredSecret, prodMode);
     }
 
-    private byte[] resolveSigningKey(String configuredSecret) {
+    private static boolean isProdProfile(String activeProfiles) {
+        if (activeProfiles == null || activeProfiles.isBlank()) {
+            return false;
+        }
+        for (String profile : activeProfiles.split(",")) {
+            if ("prod".equalsIgnoreCase(profile.trim()) || "production".equalsIgnoreCase(profile.trim())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private byte[] resolveSigningKey(String configuredSecret, boolean prodMode) {
         String trimmed = configuredSecret != null ? configuredSecret.trim() : "";
         if (trimmed.isEmpty()) {
+            if (prodMode) {
+                throw new IllegalStateException(
+                        "JWT_SECRET must be set (at least 32 characters) when running with the 'prod' profile.");
+            }
             byte[] ephemeral = new byte[MIN_SECRET_BYTES];
             new SecureRandom().nextBytes(ephemeral);
             log.warn("JWT_SECRET is not set; generated an ephemeral in-memory signing key. "

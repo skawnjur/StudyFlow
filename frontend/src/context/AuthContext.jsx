@@ -1,17 +1,35 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, getAuthToken, setAuthToken, setUnauthorizedHandler } from '../api/client'
 import * as usersApi from '../api/users'
+import { unsubscribeLocalPushSubscription } from '../lib/notifications'
 
 const STORAGE_KEY = 'studyflow.user'
 const POMODORO_SESSION_KEY = 'studyflow.pomodoroSession'
 const FIRED_REMINDERS_KEY = 'studyflow.firedReminders'
 const AuthContext = createContext(null)
 
+function isTokenExpired(token) {
+  if (typeof token !== 'string') return true
+  const parts = token.split('.')
+  if (parts.length !== 3) return true
+  try {
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/')
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4)
+    const payload = JSON.parse(window.atob(padded))
+    return typeof payload?.exp !== 'number' || payload.exp * 1000 <= Date.now()
+  } catch {
+    return true
+  }
+}
+
 function readStoredUser() {
   try {
-    // Only restore a stored user if a matching JWT token is also present.
-    if (!getAuthToken()) {
+    const token = getAuthToken()
+    // Only restore a stored user if a non-expired JWT token is also present.
+    if (!token || isTokenExpired(token)) {
+      setAuthToken(null)
       localStorage.removeItem(STORAGE_KEY)
+      clearSharedDeviceStorage()
       return null
     }
     const raw = localStorage.getItem(STORAGE_KEY)
@@ -53,6 +71,8 @@ export function AuthProvider({ children }) {
     storeUser(null)
     clearSharedDeviceStorage()
     setUser(null)
+    // Shared-device guard: also stop local browser push delivery on 401 auto-logout.
+    unsubscribeLocalPushSubscription()
   }, [])
 
   const signIn = useCallback(({ token, user: nextUser }) => {
@@ -122,6 +142,7 @@ export function AuthProvider({ children }) {
   )
 
   const logout = useCallback(async () => {
+    if (signingOutRef.current) return
     signingOutRef.current = true
     try {
       // Run pre-logout hooks (such as push unsubscribe) while the JWT is still attached.

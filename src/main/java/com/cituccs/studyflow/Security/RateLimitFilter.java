@@ -102,8 +102,12 @@ public class RateLimitFilter extends OncePerRequestFilter {
         long nowMs = clock.millis();
         long cutOffMs = nowMs - windowMillis;
 
-        if (requestWindows.size() > MAX_TRACKED_KEYS) {
+        if (!requestWindows.containsKey(bucketKey) && requestWindows.size() >= MAX_TRACKED_KEYS) {
             pruneStaleBuckets(cutOffMs);
+            if (requestWindows.size() >= MAX_TRACKED_KEYS) {
+                // Hard memory cap: fail closed for brand-new keys under flood conditions (512MB container safety).
+                return false;
+            }
         }
 
         Deque<Long> timestamps = requestWindows.computeIfAbsent(bucketKey, ignored -> new ArrayDeque<>());
@@ -140,15 +144,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
     }
 
     private String resolveClientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            int comma = forwarded.indexOf(',');
-            String first = (comma >= 0 ? forwarded.substring(0, comma) : forwarded).trim();
-            if (!first.isEmpty()) {
-                return first;
-            }
-        }
+        // Rely on Tomcat's server.forward-headers-strategy=native so trusted reverse proxies
+        // populate getRemoteAddr() safely without letting callers spoof left-most X-Forwarded-For.
         String remoteAddr = request.getRemoteAddr();
-        return (remoteAddr != null && !remoteAddr.isBlank()) ? remoteAddr : "unknown";
+        return (remoteAddr != null && !remoteAddr.isBlank()) ? remoteAddr.trim() : "unknown";
     }
 }

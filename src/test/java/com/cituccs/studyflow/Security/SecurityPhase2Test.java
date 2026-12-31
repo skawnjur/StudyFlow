@@ -9,6 +9,7 @@ import com.cituccs.studyflow.Repository.ScheduleRepository;
 import com.cituccs.studyflow.Repository.SubmittedScheduleRepository;
 import com.cituccs.studyflow.Repository.TimeBlockRepository;
 import com.cituccs.studyflow.Repository.UserRepository;
+import com.cituccs.studyflow.Service.EmailService;
 import com.cituccs.studyflow.Service.GeminiOcrService;
 import com.cituccs.studyflow.Service.ReminderService;
 import com.cituccs.studyflow.Service.ScheduleParserHelper;
@@ -99,14 +100,14 @@ class SecurityPhase2Test {
                 new UsernamePasswordAuthenticationToken(new AuthPrincipal(1, "user1@cit.edu"), null, List.of()));
 
         MockHttpServletRequest u1First = new MockHttpServletRequest("POST", "/api/schedules/5/submit");
-        u1First.addHeader("X-Forwarded-For", "198.51.100.7, 10.0.0.1");
+        u1First.setRemoteAddr("198.51.100.7");
         MockHttpServletResponse u1FirstRes = new MockHttpServletResponse();
         filter.doFilter(u1First, u1FirstRes, new MockFilterChain());
         assertEquals(200, u1FirstRes.getStatus());
 
         // User #1's 2nd OCR request is blocked with 429
         MockHttpServletRequest u1Second = new MockHttpServletRequest("POST", "/api/schedules/5/submit/upload");
-        u1Second.addHeader("X-Forwarded-For", "198.51.100.7, 10.0.0.1");
+        u1Second.setRemoteAddr("198.51.100.7");
         MockHttpServletResponse u1SecondRes = new MockHttpServletResponse();
         filter.doFilter(u1Second, u1SecondRes, new MockFilterChain());
         assertEquals(429, u1SecondRes.getStatus());
@@ -116,10 +117,39 @@ class SecurityPhase2Test {
                 new UsernamePasswordAuthenticationToken(new AuthPrincipal(2, "user2@cit.edu"), null, List.of()));
 
         MockHttpServletRequest u2First = new MockHttpServletRequest("POST", "/api/schedules/9/submit");
-        u2First.addHeader("X-Forwarded-For", "198.51.100.7, 10.0.0.1");
+        u2First.setRemoteAddr("198.51.100.7");
         MockHttpServletResponse u2FirstRes = new MockHttpServletResponse();
         filter.doFilter(u2First, u2FirstRes, new MockFilterChain());
         assertEquals(200, u2FirstRes.getStatus());
+    }
+
+    @Test
+    void rateLimitFilterIgnoresSpoofedXForwardedForHeaders() throws Exception {
+        Clock fixed = Clock.fixed(Instant.parse("2026-06-15T00:00:00Z"), ZoneOffset.UTC);
+        RateLimitFilter filter = new RateLimitFilter(1, 1, Duration.ofMinutes(1), fixed);
+
+        MockHttpServletRequest req1 = new MockHttpServletRequest("POST", "/api/users/login");
+        req1.setRemoteAddr("203.0.113.50");
+        req1.addHeader("X-Forwarded-For", "1.1.1.1");
+        MockHttpServletResponse res1 = new MockHttpServletResponse();
+        filter.doFilter(req1, res1, new MockFilterChain());
+        assertEquals(200, res1.getStatus());
+
+        // Rotating a fake left-most X-Forwarded-For header must NOT bypass the IP rate limit
+        MockHttpServletRequest req2 = new MockHttpServletRequest("POST", "/api/users/login");
+        req2.setRemoteAddr("203.0.113.50");
+        req2.addHeader("X-Forwarded-For", "2.2.2.2");
+        MockHttpServletResponse res2 = new MockHttpServletResponse();
+        filter.doFilter(req2, res2, new MockFilterChain());
+        assertEquals(429, res2.getStatus());
+    }
+
+    @Test
+    void emailServiceFailsFastInProdWhenProviderIsConsoleOrApiKeyMissing() {
+        assertThrows(IllegalStateException.class, () ->
+                new EmailService("console", "", "StudyFlow <onboarding@resend.dev>", "https://api.resend.com", "prod"));
+        assertThrows(IllegalStateException.class, () ->
+                new EmailService("resend", "", "StudyFlow <noreply@studyflow.app>", "https://api.resend.com", "prod"));
     }
 
     @Test

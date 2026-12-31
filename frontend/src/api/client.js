@@ -1,7 +1,7 @@
 // Tiny fetch wrapper used by every API module.
 // In dev, '' means "same origin" and Vite proxies /api to http://localhost:8080 (see vite.config.js).
 // For a deployed build (Vercel), set VITE_API_URL to the backend URL, e.g. https://studyflow.onrender.com
-const BASE = import.meta.env?.VITE_API_URL ?? ''
+const BASE = (import.meta.env?.VITE_API_URL ?? '').trim().replace(/\/+$/, '')
 const TOKEN_STORAGE_KEY = 'studyflow.token'
 
 let unauthorizedHandler = null

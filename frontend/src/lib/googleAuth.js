@@ -40,11 +40,13 @@ export function loadGoogleIdentityScript() {
       if (window.google?.accounts) {
         resolve(window.google.accounts)
       } else {
+        script.remove()
         scriptPromise = null
         reject(new Error('Google Sign-In failed to initialize.'))
       }
     }
     script.onerror = () => {
+      script.remove()
       scriptPromise = null
       reject(new Error('Could not reach Google Sign-In. Check your internet connection.'))
     }

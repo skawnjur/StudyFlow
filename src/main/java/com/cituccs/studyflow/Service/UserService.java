@@ -4,6 +4,8 @@ import com.cituccs.studyflow.DTO.LoginRequest;
 import com.cituccs.studyflow.DTO.RegisterRequest;
 import com.cituccs.studyflow.Entity.User;
 import com.cituccs.studyflow.Repository.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -22,10 +24,20 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final boolean allowLegacyPlaintext;
 
-    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder) {
+    @Autowired
+    public UserService(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            @Value("${studyflow.security.allow-legacy-plaintext:false}") boolean allowLegacyPlaintext) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.allowLegacyPlaintext = allowLegacyPlaintext;
+    }
+
+    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder) {
+        this(userRepository, passwordEncoder, false);
     }
 
     // Register a new user with BCrypt password hashing; rejects invalid input and returns empty Optional if email exists.
@@ -59,6 +71,7 @@ public class UserService {
         User newUser = new User();
         newUser.setEmail(normalizedEmail);
         newUser.setFullName(fullName);
+        newUser.setEmailVerified(false);
         newUser.setPasswordHash(passwordEncoder.encode(rawPassword));
         return Optional.of(userRepository.save(newUser));
     }
@@ -94,7 +107,11 @@ public class UserService {
                     : Optional.empty();
         }
 
-        // Transitional migration: upgrade legacy plaintext dev passwords to BCrypt after constant-time verification.
+        // Legacy plaintext dev migration is disabled by default (enable only in dev via ALLOW_LEGACY_PLAINTEXT=true).
+        if (!allowLegacyPlaintext) {
+            return Optional.empty();
+        }
+
         boolean legacyMatch = MessageDigest.isEqual(
                 rawPassword.getBytes(StandardCharsets.UTF_8),
                 storedHash.getBytes(StandardCharsets.UTF_8)

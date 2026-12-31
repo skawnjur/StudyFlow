@@ -129,7 +129,10 @@ class SecurityPhase1Test {
         assertTrue(futureClockJwt.verifyToken(token).isEmpty());
 
         // Short secret must fail fast
-        assertThrows(IllegalStateException.class, () -> new JwtService(objectMapper, "too-short", 24));
+        assertThrows(IllegalStateException.class, () -> new JwtService(objectMapper, "too-short", 24, Clock.systemUTC(), false));
+
+        // Blank secret must fail fast when prod profile is active
+        assertThrows(IllegalStateException.class, () -> new JwtService(objectMapper, "", 24, Clock.systemUTC(), true));
     }
 
     // --- PASSWORD HASHING & LEGACY MIGRATION TESTS ---
@@ -176,21 +179,24 @@ class SecurityPhase1Test {
     }
 
     @Test
-    void loginUpgradesLegacyPlaintextPasswordToBcryptOnFirstMatch() {
+    void loginRejectsLegacyPlaintextByDefaultAndUpgradesOnlyWhenExplicitlyEnabled() {
         User legacy = new User();
         legacy.setUserID(3);
         legacy.setEmail("legacy@cit.edu");
         legacy.setPasswordHash("oldplaintext");
 
         when(userRepository.findByEmailIgnoreCase("legacy@cit.edu")).thenReturn(Optional.of(legacy));
-        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        // Wrong password still rejected without upgrading
-        assertTrue(userService.login("legacy@cit.edu", "wrong").isEmpty());
+        // Default production-safe behavior: plaintext passwords are rejected
+        assertTrue(userService.login("legacy@cit.edu", "oldplaintext").isEmpty());
         verify(userRepository, never()).save(any());
 
-        // Matching legacy password logs in AND persists a BCrypt hash
-        Optional<User> loggedIn = userService.login("LEGACY@cit.edu", "oldplaintext");
+        // When explicitly enabled for local dev migration, matching plaintext upgrades to BCrypt
+        UserService devMigrationService = new UserService(userRepository, passwordEncoder, true);
+        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        assertTrue(devMigrationService.login("legacy@cit.edu", "wrong").isEmpty());
+        Optional<User> loggedIn = devMigrationService.login("LEGACY@cit.edu", "oldplaintext");
         assertTrue(loggedIn.isPresent());
         assertTrue(loggedIn.get().getPasswordHash().startsWith("$2"));
         assertTrue(passwordEncoder.matches("oldplaintext", loggedIn.get().getPasswordHash()));

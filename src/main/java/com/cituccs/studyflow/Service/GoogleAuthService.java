@@ -117,14 +117,21 @@ public class GoogleAuthService {
         Optional<User> bySub = userRepository.findByGoogleSub(googleSub);
         if (bySub.isPresent()) {
             User existing = bySub.get();
+            boolean changed = false;
+            if (!existing.isEmailVerified()) {
+                existing.setEmailVerified(true);
+                changed = true;
+            }
             if ((existing.getFullName() == null || existing.getFullName().isBlank()) && !displayName.isBlank()) {
                 existing.setFullName(displayName);
-                return userRepository.save(existing);
+                changed = true;
             }
-            return existing;
+            return changed ? userRepository.save(existing) : existing;
         }
 
-        // 2. Existing local account with the same verified email -> auto-link so schedules stay intact
+        // 2. Existing local account with the same verified email:
+        //    - If the local account already verified its email, safely link as BOTH.
+        //    - If unverified (prevents OAuth pre-account takeover), wipe the unverified local password!
         Optional<User> byEmail = userRepository.findByEmailIgnoreCase(normalizedEmail);
         if (byEmail.isPresent()) {
             User existing = byEmail.get();
@@ -133,7 +140,13 @@ public class GoogleAuthService {
                 throw new IllegalArgumentException("This email is already linked to a different Google account.");
             }
             existing.setGoogleSub(googleSub);
-            existing.setAuthProvider(existing.hasUsablePassword() ? "BOTH" : "GOOGLE");
+            if (existing.isEmailVerified() && existing.hasUsablePassword()) {
+                existing.setAuthProvider("BOTH");
+            } else {
+                existing.setPasswordHash(User.UNUSABLE_PASSWORD_SENTINEL);
+                existing.setAuthProvider("GOOGLE");
+            }
+            existing.setEmailVerified(true);
             if ((existing.getFullName() == null || existing.getFullName().isBlank()) && !displayName.isBlank()) {
                 existing.setFullName(displayName);
             }
@@ -146,6 +159,7 @@ public class GoogleAuthService {
         created.setFullName(displayName);
         created.setGoogleSub(googleSub);
         created.setAuthProvider("GOOGLE");
+        created.setEmailVerified(true);
         created.setPasswordHash(User.UNUSABLE_PASSWORD_SENTINEL);
         return userRepository.save(created);
     }

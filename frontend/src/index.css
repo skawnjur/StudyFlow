@@ -436,6 +436,53 @@ button:disabled {
   gap: 12px;
   font-size: 12px;
 }
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+}
+.auth-divider::before,
+.auth-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.btn-google {
+  width: 100%;
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--text);
+  font-weight: 500;
+  gap: 10px;
+}
+.btn-google:hover:not(:disabled) {
+  background: var(--surface-alt);
+  border-color: var(--text-2);
+}
+.btn-google:active:not(:disabled) {
+  background: var(--grid-line);
+  border-color: var(--text-2);
+}
+.btn-google:focus-visible {
+  outline: 2px solid var(--indigo);
+  outline-offset: 2px;
+}
+.btn-google-icon {
+  flex: none;
+  display: block;
+}
+[data-theme='dark'] .btn-google:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+[data-theme='dark'] .btn-google:active:not(:disabled) {
+  background: var(--grid-line);
+  border-color: var(--muted);
+}
 .auth-footnote {
   padding-top: 12px;
   border-top: 1px solid var(--border);

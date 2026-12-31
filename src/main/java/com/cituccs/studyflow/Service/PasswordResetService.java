@@ -160,6 +160,7 @@ public class PasswordResetService {
         }
 
         user.setPasswordHash(passwordEncoder.encode(newPassword));
+        user.setEmailVerified(true);
         if (user.getGoogleSub() != null && !user.getGoogleSub().isBlank()) {
             user.setAuthProvider("BOTH");
         }

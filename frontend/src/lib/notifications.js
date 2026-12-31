@@ -277,8 +277,21 @@ export async function syncExistingSubscriptionForUser(userId) {
   }
 }
 
+// Local-only unsubscribe helper (used on 401 auto-logout when JWT is expired).
+// Unsubscribing locally causes the browser push service to return 410 Gone so the backend cleans up automatically.
+export async function unsubscribeLocalPushSubscription() {
+  const existing = await getExistingPushSubscription()
+  if (!existing) return { unsubscribed: false }
+  try {
+    await existing.unsubscribe()
+    return { unsubscribed: true }
+  } catch {
+    return { unsubscribed: false }
+  }
+}
+
 // Safely removes the current device's push subscription from both the backend (for userId only)
-// and the local browser PushManager. Never deletes another user's subscriptions.
+// and the local browser PushManager concurrently so slow/offline networks never leave local pushes active.
 export async function unsubscribeDeviceForUser(userId) {
   const existing = await getExistingPushSubscription()
   if (!existing) {
@@ -286,23 +299,23 @@ export async function unsubscribeDeviceForUser(userId) {
   }
 
   const endpoint = existing.endpoint
+  const tasks = [
+    existing.unsubscribe().catch(() => {
+      // Ignore local unsubscribe error
+    }),
+  ]
   if (userId && endpoint) {
-    try {
-      await pushApi.deletePushSubscription(userId, endpoint)
-    } catch (err) {
-      // 404 (already removed) and 403 (belongs to another user) are safe to ignore when clearing this device.
-      if (!(err instanceof ApiError) || (err.status !== 404 && err.status !== 403)) {
-        // Still unsubscribe locally so this device stops receiving pushes after logout/disable.
-      }
-    }
+    tasks.push(
+      pushApi.deletePushSubscription(userId, endpoint).catch((err) => {
+        // 404 (already removed) and 403 (belongs to another user) are safe to ignore when clearing this device.
+        if (!(err instanceof ApiError) || (err.status !== 404 && err.status !== 403)) {
+          // Local unsubscribe still runs in parallel so this device stops receiving pushes immediately.
+        }
+      }),
+    )
   }
 
-  try {
-    await existing.unsubscribe()
-  } catch {
-    // Ignore local unsubscribe error
-  }
-
+  await Promise.allSettled(tasks)
   return { unsubscribed: true }
 }
 
