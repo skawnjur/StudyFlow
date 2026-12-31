@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { computeWeeklyCapacity, formatHours } from '../lib/blockUtils'
+import { computeWeeklyCapacity, formatDuration, formatHours, getMostFreeDays } from '../lib/blockUtils'
 
 const STATUS_META = {
   underplanned: {
@@ -43,9 +43,7 @@ export default function CapacityMeter({ blocks }) {
     hasTarget && realisticCapacityMinutes > 0
       ? Math.min(100, Math.round((recommendedStudyMinutes / realisticCapacityMinutes) * 100))
       : null
-  const maxDayFree = dailyFree.reduce((max, d) => Math.max(max, d.freeMinutes), 0)
-  const mostFreeDays =
-    maxDayFree > 0 ? dailyFree.filter((d) => d.freeMinutes === maxDayFree).map((d) => d.label) : []
+  const mostFreeDays = getMostFreeDays(dailyFree)
 
   let statusText
   if (status === 'overloaded') {
@@ -113,11 +111,16 @@ export default function CapacityMeter({ blocks }) {
               <span aria-hidden="true">&middot;</span>
               <span className="capacity-most-free" aria-label="Most free days">
                 Most free:{' '}
-                {mostFreeDays.map((day) => (
-                  <span key={day} className="capacity-day-pill is-best">
-                    <b>{day}</b>
-                  </span>
-                ))}
+                {mostFreeDays.map((day) => {
+                  const busyText =
+                    day.busyMinutes > 0 ? `${formatDuration(day.busyMinutes)} scheduled` : 'nothing scheduled'
+                  const tooltip = `${day.long ?? day.label}: ${formatDuration(day.freeMinutes)} free (${busyText})`
+                  return (
+                    <span key={day.key} className="capacity-day-pill is-best" title={tooltip}>
+                      <b>{day.label}</b>
+                    </span>
+                  )
+                })}
               </span>
             </>
           )}

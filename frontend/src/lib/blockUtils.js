@@ -209,6 +209,7 @@ export const WAKING_HOURS_PER_DAY = 16
 export const WEEKLY_WAKING_MINUTES = 7 * WAKING_HOURS_PER_DAY * 60 // 6720 min = 112h
 export const REALISTIC_STUDY_RATIO = 0.6
 export const DAY_WAKING_MINUTES = WAKING_HOURS_PER_DAY * 60 // 960 min = 16h
+export const MOST_FREE_TOLERANCE_MINUTES = 60 // days within 1h of the freest day still count as "Most free"
 export const STUDY_MULTIPLIER_BY_PRIORITY = {
   HIGH: 1.5,
   MED: 1,
@@ -254,6 +255,24 @@ export function mergeIntervals(intervals) {
 export function formatHours(minutes) {
   const rounded = Math.round(minutes / 60)
   return `${rounded}h`
+}
+
+// Formats minutes into an exact human-readable duration (e.g. 30 -> "30m", 930 -> "15h 30m", 960 -> "16h").
+export function formatDuration(minutes) {
+  const total = Math.max(0, Math.round(minutes))
+  const h = Math.floor(total / 60)
+  const m = total % 60
+  if (h === 0) return `${m}m`
+  if (m === 0) return `${h}h`
+  return `${h}h ${m}m`
+}
+
+// Returns days tied for or within `toleranceMinutes` of the freest day, excluding completely full days.
+export function getMostFreeDays(dailyFree = [], toleranceMinutes = MOST_FREE_TOLERANCE_MINUTES) {
+  const maxDayFree = dailyFree.reduce((max, d) => Math.max(max, d.freeMinutes), 0)
+  if (maxDayFree <= 0) return []
+  const threshold = Math.max(1, maxDayFree - Math.max(0, toleranceMinutes))
+  return dailyFree.filter((d) => d.freeMinutes >= threshold)
 }
 
 // Computes weekly fixed, free, realistic study capacity, and overload status across MON-SUN.
@@ -309,7 +328,13 @@ export function computeWeeklyCapacity(blocks = []) {
       dayBusyMinutes += iv.end - iv.start
     }
     const dayFreeMinutes = Math.max(0, DAY_WAKING_MINUTES - dayBusyMinutes)
-    dailyFree.push({ key: d.key, label: d.short, freeMinutes: dayFreeMinutes })
+    dailyFree.push({
+      key: d.key,
+      label: d.short,
+      long: d.long,
+      busyMinutes: dayBusyMinutes,
+      freeMinutes: dayFreeMinutes,
+    })
   }
 
   const freeMinutes = Math.max(0, WEEKLY_WAKING_MINUTES - fixedMinutes)
