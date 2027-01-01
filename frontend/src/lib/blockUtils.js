@@ -49,10 +49,19 @@ export function safeColor(hex, type) {
 
 // The backend sends "09:00:00" (or [9, 0] depending on Jackson settings). Returns minutes since midnight, or NaN.
 export function toMinutes(v) {
-  if (Array.isArray(v)) return v[0] * 60 + (v[1] ?? 0)
+  if (Array.isArray(v)) {
+    const h = Number(v[0])
+    const m = v.length > 1 ? Number(v[1]) : 0
+    if (!Number.isInteger(h) || !Number.isInteger(m) || h < 0 || h > 23 || m < 0 || m > 59) return NaN
+    return h * 60 + m
+  }
   if (typeof v !== 'string') return NaN
-  const [h, m] = v.split(':').map(Number)
-  return h * 60 + (m || 0)
+  const match = /^(\d{1,2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/.exec(v.trim())
+  if (!match) return NaN
+  const h = Number(match[1])
+  const m = Number(match[2])
+  if (h < 0 || h > 23 || m < 0 || m > 59) return NaN
+  return h * 60 + m
 }
 
 const pad = (n) => String(n).padStart(2, '0')
