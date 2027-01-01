@@ -1,8 +1,6 @@
 import { useState } from 'react'
 import '../import.css'
 import * as submissions from '../api/submissions'
-import { createBlock, deleteBlock, updateBlock } from '../api/blocks'
-import { addReminder } from '../api/notes'
 import { toInputTime } from '../lib/blockUtils'
 
 const ORDER = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']
@@ -57,15 +55,15 @@ export default function ImportVerify({ scheduleId, onClose }) {
   const [text, setText] = useState('')
   const [parsing, setParsing] = useState(false)
   const [cards, setCards] = useState(null)
+  const [replaceExisting, setReplaceExisting] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [discarding, setDiscarding] = useState(false)
   const [error, setError] = useState('')
   const [confirmLeave, setConfirmLeave] = useState(false)
 
   const active = TABS.find((t) => t.id === tab)
   const canParse = tab === 'text' ? text.trim() !== '' : !!file
   const visible = cards?.filter((c) => !c.removed) ?? []
-  const hasParsedBlocks = (cards?.length ?? 0) > 0
+  const hasParsedBlocks = visible.length > 0
   const setCard = (key, patch) => setCards((cs) => cs.map((c) => (c.key === key ? { ...c, ...patch } : c)))
 
   function handleBack() {
@@ -76,39 +74,17 @@ export default function ImportVerify({ scheduleId, onClose }) {
     onClose()
   }
 
-  async function handleDiscardAndLeave() {
-    if (discarding) return
-    setDiscarding(true)
-    setError('')
-    try {
-      const blocksToDelete = (cards ?? []).flatMap((c) => c.blocks ?? [])
-      const results = await Promise.allSettled(blocksToDelete.map((b) => deleteBlock(b.blockID)))
-      const failedIds = new Set(
-        blocksToDelete.filter((_, idx) => results[idx].status === 'rejected').map((b) => b.blockID),
-      )
-      if (failedIds.size > 0) {
-        setCards((cs) =>
-          (cs ?? [])
-            .map((c) => ({ ...c, blocks: c.blocks.filter((b) => failedIds.has(b.blockID)) }))
-            .filter((c) => c.blocks.length > 0),
-        )
-        setError('Some parsed classes could not be discarded. Please try again.')
-        setDiscarding(false)
-        return
-      }
-      onClose()
-    } catch (e) {
-      setError(e.message || 'Could not discard parsed classes.')
-      setDiscarding(false)
-    }
+  function handleDiscardAndLeave() {
+    // Preview-only parsing never mutates existing schedule blocks, so leaving discards only local preview state.
+    onClose()
   }
 
   async function parse() {
-    setParsing(true); setError(''); setCards(null)
+    setParsing(true); setError(''); setConfirmLeave(false); setCards(null)
     try {
       const rec = tab === 'text'
-        ? await submissions.submitText(scheduleId, text)
-        : await submissions.uploadSchedule(scheduleId, file)
+        ? await submissions.submitText(scheduleId, text, { previewOnly: true })
+        : await submissions.uploadSchedule(scheduleId, file, { previewOnly: true })
       setCards(groupBlocks(rec.parsedBlocks ?? []))
     } catch (e) {
       setError(e.message)
@@ -118,42 +94,33 @@ export default function ImportVerify({ scheduleId, onClose }) {
   }
 
   async function confirmAll() {
+    const blocksToConfirm = []
     for (const c of visible) {
       const name = c.courseCode || c.title || 'a class'
-      if (!parseDays(c.days).length) return setError(`Check the days for ${name}.`)
+      const days = parseDays(c.days)
+      if (!days.length) return setError(`Check the days for ${name}.`)
       if (!c.start || !c.end || c.end <= c.start) return setError(`End time must be after start time for ${name}.`)
+      const first = c.blocks[0] ?? {}
+      for (const dayOfWeek of days) {
+        blocksToConfirm.push({
+          scheduleID: scheduleId,
+          blockType: first.blockType || 'CLASS',
+          courseCode: c.courseCode.trim(),
+          title: c.title.trim(),
+          roomLocation: c.room.trim(),
+          dayOfWeek,
+          startTime: `${c.start}:00`,
+          endTime: `${c.end}:00`,
+          priorityLevel: first.priorityLevel || 'NONE',
+          colorHex: first.colorHex || null,
+          verified: true,
+        })
+      }
     }
+    if (blocksToConfirm.length === 0) return setError('Keep at least one class before confirming.')
     setSaving(true); setError('')
     try {
-      for (const c of cards) {
-        if (c.removed) { await Promise.all(c.blocks.map((b) => deleteBlock(b.blockID))); continue }
-        const days = parseDays(c.days)
-        const fields = {
-          courseCode: c.courseCode.trim(), title: c.title.trim(), roomLocation: c.room.trim(),
-          startTime: `${c.start}:00`, endTime: `${c.end}:00`,
-        }
-        const first = c.blocks[0]
-        await Promise.all([
-          ...c.blocks.filter((b) => !days.includes(b.dayOfWeek)).map((b) => deleteBlock(b.blockID)),
-          ...c.blocks.filter((b) => days.includes(b.dayOfWeek)).map(async (b) => {
-            await updateBlock(b.blockID, fields)
-            await submissions.verifyBlock(b.blockID)
-          }),
-          ...days.filter((d) => !c.blocks.some((b) => b.dayOfWeek === d)).map(async (d) => {
-            const created = await createBlock({
-              ...fields, scheduleID: scheduleId, dayOfWeek: d, blockType: first.blockType,
-              priorityLevel: first.priorityLevel, colorHex: first.colorHex, verified: true,
-            })
-            if (created?.blockID) {
-              await Promise.all([
-                addReminder(created.blockID, 5, 'START'),
-                addReminder(created.blockID, 0, 'START'),
-                addReminder(created.blockID, 0, 'END'),
-              ])
-            }
-          }),
-        ])
-      }
+      await submissions.confirmImport(scheduleId, blocksToConfirm, replaceExisting)
       onClose()
     } catch (e) {
       setError(e.message)
@@ -185,13 +152,13 @@ export default function ImportVerify({ scheduleId, onClose }) {
 
       {confirmLeave && hasParsedBlocks && (
         <div className="imp-leave-bar" role="alert">
-          <span>Leave without confirming? Parsed classes will be discarded.</span>
+          <span>Leave without confirming? Your existing schedule is untouched, and this preview will be discarded.</span>
           <div className="imp-leave-actions">
-            <button type="button" className="btn btn-outline btn-sm" disabled={discarding} onClick={() => setConfirmLeave(false)}>
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => setConfirmLeave(false)}>
               Stay
             </button>
-            <button type="button" className="btn btn-danger btn-sm" disabled={discarding} onClick={handleDiscardAndLeave}>
-              {discarding ? 'Discarding...' : 'Discard & Leave'}
+            <button type="button" className="btn btn-danger btn-sm" onClick={handleDiscardAndLeave}>
+              Discard &amp; Leave
             </button>
           </div>
         </div>
@@ -259,10 +226,23 @@ export default function ImportVerify({ scheduleId, onClose }) {
             </div>
           ))}
 
+          <label className="imp-replace-toggle">
+            <input
+              type="checkbox"
+              checked={replaceExisting}
+              onChange={(e) => setReplaceExisting(e.target.checked)}
+              disabled={saving}
+            />
+            <span>
+              <strong>Replace existing classes</strong> in this schedule{' '}
+              <span className="muted">(manual Study &amp; Personal blocks are always kept)</span>
+            </span>
+          </label>
+
           <button type="button" className="btn imp-confirm" disabled={!visible.length || saving} onClick={confirmAll}>
             {saving ? 'Saving...' : 'Confirm All & Add to Grid'}
           </button>
-          <p className="muted imp-foot">Nothing shows on your grid until you confirm.</p>
+          <p className="muted imp-foot">Nothing is added or replaced on your grid until you confirm.</p>
         </section>
       )}
     </main>

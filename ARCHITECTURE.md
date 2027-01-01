@@ -75,8 +75,9 @@ Package root: `com.cituccs.studyflow` (`Controller/`, `Service/`, `Repository/`,
 | `TimeBlockController` | `POST /api/blocks/{blockId}/reminders` | Add a reminder (deduplicates identical offset + anchor) |
 | `TimeBlockController` | `PUT /api/reminders/{reminderId}` | Update offset/anchor (resets trigger state on change) |
 | `TimeBlockController` | `DELETE /api/reminders/{reminderId}` | Delete a reminder |
-| `SubmittedScheduleController` | `POST /api/schedules/{scheduleId}/submit` | Parse pasted schedule text (`?replaceExisting=true\|false`) |
-| `SubmittedScheduleController` | `POST /api/schedules/{scheduleId}/submit/upload` | Parse uploaded image/PDF/TXT/CSV (`?replaceExisting=true\|false`) |
+| `SubmittedScheduleController` | `POST /api/schedules/{scheduleId}/submit` | Parse pasted schedule text (`?replaceExisting=true\|false&previewOnly=false\|true`) |
+| `SubmittedScheduleController` | `POST /api/schedules/{scheduleId}/submit/upload` | Parse uploaded image/PDF/TXT/CSV (`?replaceExisting=true\|false&previewOnly=false\|true`) |
+| `SubmittedScheduleController` | `POST /api/schedules/{scheduleId}/import/confirm` | Atomically confirm reviewed AI-imported blocks (`{ replaceExisting, blocks }`), marking them verified and seeding default reminders |
 | `SubmittedScheduleController` | `GET /api/schedules/{scheduleId}/submissions` | List past OCR submissions with repopulated `parsedBlocks` |
 | `PushSubscriptionController` | `GET /api/push/vapid-public-key` | Return VAPID public key / config status |
 | `PushSubscriptionController` | `POST /api/users/{userId}/push-subscriptions` | Register or update a device push subscription |
@@ -87,8 +88,9 @@ Package root: `com.cituccs.studyflow` (`Controller/`, `Service/`, `Repository/`,
 ### Key Backend Workflows
 
 1. **AI/OCR Schedule Import Pipeline:**
-   - `SubmittedScheduleController` → `SubmittedScheduleService` → `GeminiOcrService` → `ScheduleParserHelper` → saves unverified `TimeBlock` rows (`isVerified = false`) → calls `ReminderService.createDefaultRemindersForBlocks()`.
-   - When `replaceExisting=true`, only existing `CLASS` blocks (and their notes/reminders) are deleted; manual `STUDY` and personal blocks are preserved.
+   - `SubmittedScheduleController` → `SubmittedScheduleService` → `GeminiOcrService` → `ScheduleParserHelper`.
+   - `ImportVerify` passes `previewOnly=true` during Step 1 so parsing never deletes or mutates existing `TimeBlock` rows before user confirmation; Step 2 calls `POST /api/schedules/{scheduleId}/import/confirm` to atomically persist verified blocks (`isVerified = true`) and seed default reminders via `ReminderService.createDefaultRemindersForBlocks()`.
+   - When `replaceExisting=true` (either on confirm or legacy non-preview `/submit`), only existing `CLASS` blocks (and their notes/reminders) are deleted; manual `STUDY` and personal blocks are preserved.
    - `ScheduleParserHelper` expands compound day formats (`MWF`, `TTh`, etc.), validates `startTime < endTime`, deduplicates entries, and returns `422` from the controller if parsing status is `FAILED`.
 2. **Reminder & Web Push Engine:**
    - `ReminderService` seeds 3 default reminders per new block: `5m` before `START`, `0m` at `START`, and `0m` at `END`, and backfills missing `START`/`END` reminders on `ApplicationReadyEvent`.

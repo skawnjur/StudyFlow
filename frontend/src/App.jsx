@@ -54,7 +54,7 @@ function Shell({ theme, onToggleTheme }) {
         </button>
       </TopNavbar>
       {importing && activeSchedule ? (
-        <ImportVerify scheduleId={activeSchedule.scheduleID} onClose={() => setImporting(false)} />
+        <ImportVerify key={activeSchedule.scheduleID} scheduleId={activeSchedule.scheduleID} onClose={() => setImporting(false)} />
       ) : (
         <DashboardPage onOpenImport={openImport} />
       )}
