@@ -8,6 +8,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -48,15 +49,9 @@ public class ReminderService {
             return Optional.empty();
         }
         String normalizedAnchor = Reminder.normalizeAnchor(reminder.getAnchor());
-        List<Reminder> existing = reminderRepository.findByBlockID(blockId);
-        if (existing != null) {
-            for (Reminder current : existing) {
-                if (current != null
-                        && current.getOffsetMinutes() == reminder.getOffsetMinutes()
-                        && Reminder.normalizeAnchor(current.getAnchor()).equals(normalizedAnchor)) {
-                    return Optional.of(current);
-                }
-            }
+        Optional<Reminder> existingMatch = findMatchingReminder(blockId, reminder.getOffsetMinutes(), normalizedAnchor);
+        if (existingMatch.isPresent()) {
+            return existingMatch;
         }
         Reminder fresh = new Reminder();
         fresh.setBlockID(blockId);
@@ -65,7 +60,28 @@ public class ReminderService {
         fresh.setSent(false);
         fresh.setLastTriggeredForDate(null);
         fresh.setLastTriggeredAt(null);
-        return Optional.of(reminderRepository.save(fresh));
+        try {
+            return Optional.of(reminderRepository.save(fresh));
+        } catch (DataIntegrityViolationException ex) {
+            return findMatchingReminder(blockId, reminder.getOffsetMinutes(), normalizedAnchor)
+                    .or(() -> {
+                        throw ex;
+                    });
+        }
+    }
+
+    private Optional<Reminder> findMatchingReminder(int blockId, int offsetMinutes, String normalizedAnchor) {
+        List<Reminder> existing = reminderRepository.findByBlockID(blockId);
+        if (existing != null) {
+            for (Reminder current : existing) {
+                if (current != null
+                        && current.getOffsetMinutes() == offsetMinutes
+                        && Reminder.normalizeAnchor(current.getAnchor()).equals(normalizedAnchor)) {
+                    return Optional.of(current);
+                }
+            }
+        }
+        return Optional.empty();
     }
 
     // Update a reminder's offset or anchor and reset trigger state when the reminder occurrence changes
