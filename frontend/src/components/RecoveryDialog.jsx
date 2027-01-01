@@ -51,13 +51,14 @@ export default function RecoveryDialog({ block, blocks = [], onMove, onClose }) 
   // Real-time overlap validation against every other block on `customDay` (CLASS, STUDY, PERS, PERSONAL).
   const customCheck = useMemo(() => {
     const startMin = toMinutes(customStart)
-    if (Number.isNaN(startMin)) {
-      return { valid: false, endMin: null, message: 'Pick a valid start time.' }
+    if (!customStart || Number.isNaN(startMin)) {
+      return { valid: false, startMin: null, endMin: null, message: 'Pick a valid start time.' }
     }
     const endMin = startMin + durationMin
     if (endMin > 24 * 60) {
       return {
         valid: false,
+        startMin: null,
         endMin: null,
         message: 'This slot goes past midnight. Pick an earlier start time.',
       }
@@ -177,12 +178,13 @@ export default function RecoveryDialog({ block, blocks = [], onMove, onClose }) 
 
   async function handleCustomSubmit(e) {
     e.preventDefault()
-    if (!customCheck.valid || customCheck.endMin === null) return
+    const startMin = toMinutes(customStart)
+    if (!customCheck.valid || Number.isNaN(startMin) || customCheck.endMin === null) return
     const endTime = customCheck.endMin === 24 * 60 ? '00:00:00' : `${minutesToInput(customCheck.endMin)}:00`
     await handleSelect(
       {
         dayOfWeek: customDay,
-        startTime: `${customStart}:00`,
+        startTime: `${minutesToInput(startMin)}:00`,
         endTime,
       },
       'custom',
