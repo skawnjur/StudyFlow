@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { ApiError, getAuthToken, setAuthToken, setUnauthorizedHandler } from '../api/client'
+import { ApiError, TOKEN_STORAGE_KEY, getAuthToken, setAuthToken, setUnauthorizedHandler } from '../api/client'
 import * as usersApi from '../api/users'
 import { unsubscribeLocalPushSubscription } from '../lib/notifications'
 
@@ -32,6 +32,17 @@ function readStoredUser() {
       clearSharedDeviceStorage()
       return null
     }
+    const raw = localStorage.getItem(STORAGE_KEY)
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
+function readStoredUserSnapshot() {
+  try {
+    const token = getAuthToken()
+    if (!token || isTokenExpired(token)) return null
     const raw = localStorage.getItem(STORAGE_KEY)
     return raw ? JSON.parse(raw) : null
   } catch {
@@ -93,6 +104,32 @@ export function AuthProvider({ children }) {
     })
     return () => setUnauthorizedHandler(null)
   }, [clearSession])
+
+  // Shared-device guard: when no user is signed in (e.g. expired JWT on startup),
+  // ensure no leftover PushManager subscription from a previous account remains active.
+  useEffect(() => {
+    if (!user) {
+      unsubscribeLocalPushSubscription()
+    }
+  }, [user])
+
+  // Sync logout and account switches across open browser tabs / PWA windows
+  // so background tabs for a previous account immediately unmount and stop active alarms.
+  useEffect(() => {
+    function handleStorageChange(event) {
+      if (
+        event.key !== null &&
+        event.key !== STORAGE_KEY &&
+        event.key !== TOKEN_STORAGE_KEY
+      ) {
+        return
+      }
+      const nextUser = readStoredUserSnapshot()
+      setUser((prev) => (prev?.userID === nextUser?.userID ? prev : nextUser))
+    }
+    window.addEventListener('storage', handleStorageChange)
+    return () => window.removeEventListener('storage', handleStorageChange)
+  }, [])
 
   // Validate any restored session against GET /api/users/me on initial mount.
   useEffect(() => {

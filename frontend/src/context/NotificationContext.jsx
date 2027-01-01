@@ -12,6 +12,7 @@ import {
   showLocalNotification,
   syncExistingSubscriptionForUser,
   unsubscribeDeviceForUser,
+  unsubscribeLocalPushSubscription,
 } from '../lib/notifications'
 import {
   isSoundEnabled,
@@ -444,6 +445,14 @@ export function NotificationProvider({ children }) {
       if (event.origin && event.origin !== window.location.origin) return
       if (event.data?.type !== 'REMINDER_PUSH') return
       const payload = event.data.payload || {}
+      if (
+        payload.userId != null &&
+        userIdRef.current != null &&
+        payload.userId !== userIdRef.current
+      ) {
+        unsubscribeLocalPushSubscription()
+        return
+      }
       const dedupeKey = extractDedupeKeyFromPayload(payload)
       if (!markSeen(dedupeKey)) return
 

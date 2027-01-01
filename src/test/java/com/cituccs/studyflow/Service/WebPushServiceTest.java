@@ -193,6 +193,7 @@ class WebPushServiceTest {
         verify(pushService).send(notificationCaptor.capture(), eq(Encoding.AES128GCM));
         String json = new String(notificationCaptor.getValue().getPayload(), StandardCharsets.UTF_8);
         JsonNode root = objectMapper.readTree(json);
+        assertEquals(1, root.get("userId").asInt());
         assertEquals("StudyFlow Test Notification", root.get("title").asString());
         assertEquals("studyflow-test-1", root.get("tag").asString());
         assertEquals("/", root.get("url").asString());

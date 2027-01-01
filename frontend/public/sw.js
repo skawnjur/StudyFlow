@@ -10,6 +10,7 @@ self.addEventListener('activate', (event) => {
 
 function parsePushPayload(event) {
   const defaults = {
+    userId: null,
     reminderId: null,
     blockId: null,
     title: 'StudyFlow Reminder',
@@ -42,6 +43,7 @@ function parsePushPayload(event) {
   if (!parsed || typeof parsed !== 'object') return defaults
 
   return {
+    userId: typeof parsed.userId === 'number' ? parsed.userId : null,
     reminderId: parsed.reminderId ?? null,
     blockId: parsed.blockId ?? null,
     title: typeof parsed.title === 'string' && parsed.title.trim() ? parsed.title.trim() : defaults.title,
@@ -92,6 +94,7 @@ self.addEventListener('push', (event) => {
     vibrate: sticky ? [500, 200, 500, 200, 500] : [200, 100, 200],
     data: {
       url: payload.url,
+      userId: payload.userId,
       blockId: payload.blockId,
       reminderId: payload.reminderId,
       startsAt: payload.startsAt,

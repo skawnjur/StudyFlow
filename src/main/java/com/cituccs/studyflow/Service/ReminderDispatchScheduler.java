@@ -188,7 +188,7 @@ public class ReminderDispatchScheduler {
                     break;
                 }
 
-                PushNotificationPayload payload = buildPayload(reminder, block, occurrenceDate, startsAt);
+                PushNotificationPayload payload = buildPayload(reminder, block, candidate.getUserID(), occurrenceDate, startsAt);
                 boolean deliverySucceeded = false;
                 try {
                     PushDeliverySummary summary = webPushService.sendToSubscriptions(userSubscriptions, payload);
@@ -226,6 +226,7 @@ public class ReminderDispatchScheduler {
 
     private PushNotificationPayload buildPayload(Reminder reminder,
                                                  TimeBlock block,
+                                                 int userId,
                                                  LocalDate occurrenceDate,
                                                  ZonedDateTime startsAt) {
         String courseCode = block.getCourseCode() != null ? block.getCourseCode().trim() : "";
@@ -260,6 +261,7 @@ public class ReminderDispatchScheduler {
                 startsAt.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME),
                 reminder.getOffsetMinutes()
         );
+        payload.setUserId(userId);
         payload.setAnchor(Reminder.normalizeAnchor(reminder.getAnchor()));
         payload.setBlockType(block.getBlockType());
         return payload;
