@@ -6,7 +6,18 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "reminder")
+@Table(
+        name = "reminder",
+        indexes = {
+                @Index(name = "idx_reminder_block_id", columnList = "block_id")
+        },
+        uniqueConstraints = {
+                @UniqueConstraint(
+                        name = "uk_reminder_block_offset_anchor",
+                        columnNames = {"block_id", "offset_minutes", "anchor"}
+                )
+        }
+)
 public class Reminder {
 
     @Id
@@ -19,8 +30,9 @@ public class Reminder {
     public static final String ANCHOR_START = "START";
     public static final String ANCHOR_END = "END";
 
+    @Column(name = "offset_minutes", nullable = false)
     private int offsetMinutes;
-    @Column(length = 10)
+    @Column(name = "anchor", length = 10, nullable = false)
     private String anchor = ANCHOR_START;
     @Transient
     @JsonIgnore

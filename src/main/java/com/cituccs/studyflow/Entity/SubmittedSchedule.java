@@ -6,7 +6,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Entity
-@Table(name = "submitted_schedule")
+@Table(
+        name = "submitted_schedule",
+        indexes = {
+                @Index(name = "idx_submitted_schedule_schedule_id", columnList = "schedule_id")
+        }
+)
 public class SubmittedSchedule {
 
     @Id

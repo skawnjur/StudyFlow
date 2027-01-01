@@ -3,7 +3,12 @@ package com.cituccs.studyflow.Entity;
 import jakarta.persistence.*;
 
 @Entity
-@Table(name = "block_note")
+@Table(
+        name = "block_note",
+        indexes = {
+                @Index(name = "idx_block_note_block_id", columnList = "block_id")
+        }
+)
 public class BlockNote {
 
     @Id

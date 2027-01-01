@@ -18,6 +18,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
@@ -349,5 +350,30 @@ class ReminderServiceTest {
         assertEquals("END", saved.get().getAnchor());
         assertFalse(saved.get().isSent());
         assertNull(saved.get().getLastTriggeredForDate());
+    }
+
+    @Test
+    void addReminderRecoversFromConcurrentDuplicateConstraintViolation() {
+        Reminder winner = new Reminder();
+        winner.setReminderID(91);
+        winner.setBlockID(10);
+        winner.setOffsetMinutes(5);
+        winner.setAnchor("START");
+
+        Reminder concurrent = new Reminder();
+        concurrent.setOffsetMinutes(5);
+        concurrent.setAnchor("START");
+
+        when(timeBlockRepository.existsById(10)).thenReturn(true);
+        when(reminderRepository.findByBlockID(10))
+                .thenReturn(List.of())
+                .thenReturn(List.of(winner));
+        when(reminderRepository.save(any(Reminder.class)))
+                .thenThrow(new DataIntegrityViolationException("uk_reminder_block_offset_anchor"));
+
+        Optional<Reminder> result = reminderService.addReminder(10, concurrent);
+
+        assertTrue(result.isPresent());
+        assertEquals(91, result.get().getReminderID());
     }
 }

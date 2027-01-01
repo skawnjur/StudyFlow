@@ -3,7 +3,12 @@ import jakarta.persistence.*;
 import java.time.LocalTime;
 
 @Entity
-@Table(name = "time_block")
+@Table(
+        name = "time_block",
+        indexes = {
+                @Index(name = "idx_time_block_schedule_id", columnList = "schedule_id")
+        }
+)
 public class TimeBlock {
 
     @Id
