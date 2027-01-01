@@ -57,10 +57,16 @@ function parsePushPayload(event) {
   }
 }
 
-// Start (0m START) and end (0m END) reminders for every block stay on screen until tapped.
+function isSilentClassEnd(payload) {
+  if (!payload) return false
+  return payload.blockType === 'CLASS' && payload.anchor === 'END'
+}
+
+// Start (0m START) and non-class end (0m END) reminders stay on screen until tapped.
+// CLASS END reminders display as silent pop-ups without sound or vibration.
 // Early heads-up reminders and test pushes stay as normal notifications.
 function isStickyReminder(payload) {
-  if (!payload) return false
+  if (!payload || isSilentClassEnd(payload)) return false
   return payload.offsetMinutes === 0 && (payload.blockId != null || payload.reminderId != null)
 }
 
@@ -81,6 +87,7 @@ function sanitizeUrl(rawUrl) {
 
 self.addEventListener('push', (event) => {
   const payload = parsePushPayload(event)
+  const silent = isSilentClassEnd(payload)
   const sticky = isStickyReminder(payload)
 
   const notificationOptions = {
@@ -90,8 +97,7 @@ self.addEventListener('push', (event) => {
     tag: payload.tag,
     renotify: true,
     requireInteraction: sticky,
-    silent: false,
-    vibrate: sticky ? [500, 200, 500, 200, 500] : [200, 100, 200],
+    silent,
     data: {
       url: payload.url,
       userId: payload.userId,
@@ -105,6 +111,10 @@ self.addEventListener('push', (event) => {
       body: payload.body,
       tag: payload.tag,
     },
+  }
+  // Browsers throw TypeError if both `silent: true` and `vibrate` are passed together.
+  if (!silent) {
+    notificationOptions.vibrate = sticky ? [500, 200, 500, 200, 500] : [200, 100, 200]
   }
 
   event.waitUntil(

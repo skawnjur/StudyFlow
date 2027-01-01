@@ -1,80 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
-import { useAuth } from '../context/AuthContext'
-import { useDialogFocus } from '../hooks/useDialogFocus'
-
-function LogoutConfirmDialog({ loggingOut, onCancel, onConfirm }) {
-  const dialogRef = useRef(null)
-  useDialogFocus(dialogRef)
-
-  useEffect(() => {
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape' && !loggingOut) onCancel()
-    }
-    document.addEventListener('keydown', onKeyDown)
-    return () => document.removeEventListener('keydown', onKeyDown)
-  }, [loggingOut, onCancel])
-
-  return (
-    <div
-      className="dialog-backdrop"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget && !loggingOut) onCancel()
-      }}
-    >
-      <div
-        ref={dialogRef}
-        className="dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="logout-confirm-title"
-      >
-        <div className="dialog-header">
-          <h2 id="logout-confirm-title">Log out?</h2>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label="Close"
-            disabled={loggingOut}
-            onClick={onCancel}
-          >
-            &times;
-          </button>
-        </div>
-
-        <p style={{ margin: 0, color: 'var(--text-2)', fontSize: 14 }}>
-          Log out of StudyFlow? You can sign back in anytime to view your schedules.
-        </p>
-
-        <div className="dialog-footer">
-          <button type="button" className="btn btn-ghost" disabled={loggingOut} onClick={onCancel}>
-            Cancel
-          </button>
-          <button type="button" className="btn btn-danger" disabled={loggingOut} onClick={onConfirm}>
-            {loggingOut ? 'Logging out...' : 'Log out'}
-          </button>
-        </div>
-      </div>
-    </div>
-  )
-}
+import { useState } from 'react'
+import LogoutConfirmDialog from './LogoutConfirmDialog'
 
 // NEW: phone-only bottom bar from the Figma mobile design: Week / Pomodoro / Import (AI) / Logout.
 export default function BottomTabBar({ activeTab = 'week', pomodoroActive = false, onWeek, onPomodoro, onImport }) {
-  const { logout } = useAuth()
   const [confirmOpen, setConfirmOpen] = useState(false)
-  const [loggingOut, setLoggingOut] = useState(false)
   const isWeek = activeTab === 'week'
   const isImport = activeTab === 'import'
-
-  async function handleConfirmLogout() {
-    setLoggingOut(true)
-    try {
-      await logout()
-    } finally {
-      setLoggingOut(false)
-      setConfirmOpen(false)
-    }
-  }
 
   return (
     <>
@@ -136,11 +67,7 @@ export default function BottomTabBar({ activeTab = 'week', pomodoroActive = fals
       </nav>
 
       {confirmOpen && (
-        <LogoutConfirmDialog
-          loggingOut={loggingOut}
-          onCancel={() => setConfirmOpen(false)}
-          onConfirm={handleConfirmLogout}
-        />
+        <LogoutConfirmDialog onClose={() => setConfirmOpen(false)} />
       )}
     </>
   )

@@ -45,3 +45,6 @@ application-secret.*
 *.p12
 *.jks
 
+### Local Tooling ###
+.impeccable/
+

@@ -124,7 +124,7 @@ When signed in, `App.jsx` mounts:
 
 ### Client-Side Alerts & Storage
 
-- **`NotificationContext.jsx`:** Polls active schedule blocks + reminders every 10s (`POLL_INTERVAL_MS = 10_000`), deduplicates via `sessionStorage`, drops and unsubscribes stale Service Worker `REMINDER_PUSH` messages whose `userId` does not match the active user, plays persistent sticky alarm loops for exact start/end alerts (`offsetMinutes === 0`), and fetches a checklist recap for `END` alarms. `AuthContext.jsx` syncs logout and account switches across open tabs/PWA windows via the `storage` event and clears any leftover local `PushManager` subscription when signed out.
+- **`NotificationContext.jsx`:** Polls active schedule blocks + reminders every 10s (`POLL_INTERVAL_MS = 10_000`), deduplicates via `sessionStorage`, drops and unsubscribes stale Service Worker `REMINDER_PUSH` messages whose `userId` does not match the active user, shows `CLASS` `END` reminders as silent pop-up notifications (toast + silent OS notification) without ringing or chimes, plays persistent sticky alarm loops for `CLASS` `START` and non-class exact start/end alerts (`offsetMinutes === 0`), and fetches a checklist recap for `END` alarms. `AuthContext.jsx` syncs logout and account switches across open tabs/PWA windows via the `storage` event and clears any leftover local `PushManager` subscription when signed out.
 - **Browser Storage Keys:**
   - `localStorage['studyflow.token']` — stateless HS256 JWT sent as `Authorization: Bearer <token>` by `api/client.js`.
   - `localStorage['studyflow.user']` — signed-in user object (validated on mount via `GET /api/users/me`).
@@ -132,6 +132,7 @@ When signed in, `App.jsx` mounts:
   - `localStorage['studyflow.gridView']` — preferred dashboard view (`day`, `week`, or `list`).
   - `localStorage['studyflow.pomodoroSession']` — active Pomodoro session state tagged with `ownerUserId` (cleared on logout).
   - `localStorage['studyflow.pomodoroPreset']` — chosen Pomodoro preset key.
+  - `localStorage['studyflow.pushAutoEnable.<userId>']` — per-user device preference (`'true'`/`'false'`) so logout safely unsubscribes the browser while logging back in automatically re-subscribes when browser permission is already granted.
   - `sessionStorage['studyflow.firedReminders']` — fired reminder dedupe keys (48h cutoff, cleared on logout).
 
 ## 5. Known Architectural Constraints & Quirks
