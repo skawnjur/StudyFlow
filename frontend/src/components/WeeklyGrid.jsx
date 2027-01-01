@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import '../grid.css'
 import { useBlocks } from '../hooks/useBlocks'
 import { usePomodoro } from '../context/PomodoroContext'
@@ -64,9 +64,20 @@ export default function WeeklyGrid({ scheduleId, onOpenImport }) {
   const [dialog, setDialog] = useState(null) // { block } to edit, or { defaults } to add
   const [recoveryBlock, setRecoveryBlock] = useState(null) // block currently being rescheduled
 
-  // Wire Phase 2 Post-Session Check-In "Reschedule" button directly to RecoveryDialog.
+  const blocksRef = useRef(blocks)
   useEffect(() => {
-    registerRescheduleHandler((block) => setRecoveryBlock(block))
+    blocksRef.current = blocks
+  }, [blocks])
+
+  // Wire Post-Session Check-In "Reschedule" button directly to RecoveryDialog, resolving the full
+  // block from the active schedule so cross-schedule and push-launched sessions stay accurate.
+  useEffect(() => {
+    registerRescheduleHandler((block) => {
+      const matched = blocksRef.current.find((b) => b.blockID === block?.blockID)
+      if (!matched) return false
+      setRecoveryBlock(matched)
+      return true
+    })
     return () => registerRescheduleHandler(null)
   }, [registerRescheduleHandler])
   const [week, setWeek] = useState(currentWeek)

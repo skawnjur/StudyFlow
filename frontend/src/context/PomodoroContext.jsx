@@ -32,12 +32,21 @@ const DAY_TO_JS_INDEX = {
   SATURDAY: 6,
 }
 
-function isBlockDayToday(dayOfWeek, now = new Date()) {
-  if (typeof dayOfWeek !== 'string' || !dayOfWeek.trim()) return true
+function parseDayIndex(dayOfWeek) {
+  if (typeof dayOfWeek !== 'string' || !dayOfWeek.trim()) return null
   const key = dayOfWeek.trim().toUpperCase()
-  if (!(key in DAY_TO_JS_INDEX)) return true
+  return key in DAY_TO_JS_INDEX ? DAY_TO_JS_INDEX[key] : null
+}
 
-  return DAY_TO_JS_INDEX[key] === now.getDay()
+function isBlockDayToday(dayOfWeek, now = new Date()) {
+  const idx = parseDayIndex(dayOfWeek)
+  return idx === null ? true : idx === now.getDay()
+}
+
+function isBlockDayYesterday(dayOfWeek, now = new Date()) {
+  const idx = parseDayIndex(dayOfWeek)
+  if (idx === null) return false
+  return idx === (now.getDay() + 6) % 7
 }
 
 async function fetchChecklistRecap(blockId) {
@@ -89,16 +98,50 @@ function persistSession(session, ownerUserId) {
   }
 }
 
-function computeBlockDurationAndEnd(block) {
+function computeBlockDurationAndEnd(block, now = new Date()) {
   const startMin = toMinutes(block?.startTime)
   const endMin = toMinutes(block?.endTime)
-  if (Number.isNaN(startMin) || Number.isNaN(endMin) || endMin <= startMin) {
+  if (Number.isNaN(startMin) || Number.isNaN(endMin) || startMin === endMin) {
     return { durationMinutes: null, endsAt: null }
   }
-  const now = new Date()
+
   const nowMin = now.getHours() * 60 + now.getMinutes()
-  // If this block is scheduled for today and we're inside its window, fit remaining time and set endsAt.
-  if (isBlockDayToday(block?.dayOfWeek, now) && nowMin >= startMin && nowMin < endMin) {
+  const isOvernight = endMin < startMin
+
+  if (!isOvernight) {
+    const totalDuration = endMin - startMin
+    // If this block is scheduled for today and we're inside its window, fit remaining time and set endsAt.
+    if (isBlockDayToday(block?.dayOfWeek, now) && nowMin >= startMin && nowMin < endMin) {
+      const endDate = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate(),
+        Math.floor(endMin / 60),
+        endMin % 60,
+        0,
+        0,
+      )
+      return { durationMinutes: Math.max(1, endMin - nowMin), endsAt: endDate.getTime() }
+    }
+    return { durationMinutes: totalDuration, endsAt: null }
+  }
+
+  // Overnight or midnight-ending block (e.g. 22:00-00:00 or 23:00-01:00).
+  const totalDuration = endMin + 24 * 60 - startMin
+  if (isBlockDayToday(block?.dayOfWeek, now) && nowMin >= startMin) {
+    const endDate = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() + 1,
+      Math.floor(endMin / 60),
+      endMin % 60,
+      0,
+      0,
+    )
+    const remaining = 24 * 60 - nowMin + endMin
+    return { durationMinutes: Math.max(1, remaining), endsAt: endDate.getTime() }
+  }
+  if (endMin > 0 && isBlockDayYesterday(block?.dayOfWeek, now) && nowMin < endMin) {
     const endDate = new Date(
       now.getFullYear(),
       now.getMonth(),
@@ -110,7 +153,7 @@ function computeBlockDurationAndEnd(block) {
     )
     return { durationMinutes: Math.max(1, endMin - nowMin), endsAt: endDate.getTime() }
   }
-  return { durationMinutes: endMin - startMin, endsAt: null }
+  return { durationMinutes: totalDuration, endsAt: null }
 }
 
 export function PomodoroProvider({ children, onRescheduleBlock }) {
@@ -327,12 +370,19 @@ export function PomodoroProvider({ children, onRescheduleBlock }) {
       const target = block ?? completedRecap?.block ?? null
       setCompletedRecap(null)
       setFocused(false)
-      if (target && rescheduleHandlerRef.current) {
-        rescheduleHandlerRef.current(target)
-      } else {
+      if (!target) return
+      if (!rescheduleHandlerRef.current) {
         setBanner({
-          title: 'Reschedule coming in Phase 3',
-          body: 'You can move this block directly on the weekly grid for now.',
+          title: 'Return to your weekly schedule',
+          body: 'Close the current screen and open your weekly grid to reschedule this block.',
+        })
+        return
+      }
+      const opened = rescheduleHandlerRef.current(target)
+      if (opened === false) {
+        setBanner({
+          title: 'Block is in another schedule',
+          body: 'Switch back to the schedule that owns this block to reschedule it.',
         })
       }
     },
