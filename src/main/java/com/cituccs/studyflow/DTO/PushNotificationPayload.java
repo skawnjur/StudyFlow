@@ -2,6 +2,7 @@ package com.cituccs.studyflow.DTO;
 
 public class PushNotificationPayload {
 
+    private Integer userId;
     private Integer reminderId;
     private Integer blockId;
     private String title;
@@ -31,6 +32,14 @@ public class PushNotificationPayload {
         this.url = url;
         this.startsAt = startsAt;
         this.offsetMinutes = offsetMinutes;
+    }
+
+    public Integer getUserId() {
+        return userId;
+    }
+
+    public void setUserId(Integer userId) {
+        this.userId = userId;
     }
 
     public Integer getReminderId() {

@@ -9,9 +9,11 @@ import {
   detectNotificationCapabilities,
   enableNotificationsForUser,
   getPermissionState,
+  setPushAutoEnablePreference,
   showLocalNotification,
   syncExistingSubscriptionForUser,
   unsubscribeDeviceForUser,
+  unsubscribeLocalPushSubscription,
 } from '../lib/notifications'
 import {
   isSoundEnabled,
@@ -34,9 +36,26 @@ const TOAST_AUTO_DISMISS_MS = 12_000
 const SNOOZE_DELAY_MS = 5 * 60_000
 const MAX_SNOOZES = 3
 
-// Pure rule: every block (CLASS, STUDY, PERSONAL) rings persistently when it starts or ends (offsetMinutes === 0).
+function isSilentClassEnd({ blockType = null, anchor = 'START' } = {}) {
+  return (
+    typeof blockType === 'string' &&
+    blockType.trim().toUpperCase() === 'CLASS' &&
+    typeof anchor === 'string' &&
+    anchor.trim().toUpperCase() === 'END'
+  )
+}
+
+// Pure rule: every block rings persistently on START and non-class blocks ring persistently on END (offsetMinutes === 0).
+// CLASS END reminders display as silent pop-ups without ringing or chimes.
 // Early heads-up reminders (offsetMinutes > 0) and test pushes stay as normal notifications with a soft chime.
-function shouldRingPersistently({ offsetMinutes, blockId = null, reminderId = null } = {}) {
+function shouldRingPersistently({
+  offsetMinutes,
+  blockId = null,
+  reminderId = null,
+  blockType = null,
+  anchor = 'START',
+} = {}) {
+  if (isSilentClassEnd({ blockType, anchor })) return false
   return offsetMinutes === 0 && (blockId != null || reminderId != null)
 }
 
@@ -306,9 +325,10 @@ export function NotificationProvider({ children }) {
   // Single decision point used by BOTH Service Worker pushes and the 15s foreground/background-tab poll.
   const routeReminder = useCallback(
     (info) => {
+      const silent = isSilentClassEnd(info)
       const sticky = shouldRingPersistently(info)
       pushToast({ ...info, sticky, snoozeCount: info.snoozeCount ?? 0 })
-      if (!sticky) {
+      if (!sticky && !silent) {
         playReminderChime()
       }
     },
@@ -444,6 +464,14 @@ export function NotificationProvider({ children }) {
       if (event.origin && event.origin !== window.location.origin) return
       if (event.data?.type !== 'REMINDER_PUSH') return
       const payload = event.data.payload || {}
+      if (
+        payload.userId != null &&
+        userIdRef.current != null &&
+        payload.userId !== userIdRef.current
+      ) {
+        unsubscribeLocalPushSubscription()
+        return
+      }
       const dedupeKey = extractDedupeKeyFromPayload(payload)
       if (!markSeen(dedupeKey)) return
 
@@ -573,10 +601,15 @@ export function NotificationProvider({ children }) {
                 ? `reminder:${reminder.reminderID}:${occDateStr}:${targetMin}`
                 : `auto:${block.blockID}:${reminder.autoKey}:${occDateStr}:${targetMin}`
             const alreadyDispatchedByBackend = lastTriggeredDate === occDateStr
+            const anchor = isEnd ? 'END' : 'START'
+            const blockType = block.blockType ?? null
+            const silent = isSilentClassEnd({ blockType, anchor })
             const sticky = shouldRingPersistently({
               offsetMinutes: reminder.offsetMinutes,
               blockId: block.blockID,
               reminderId: reminder.reminderID,
+              blockType,
+              anchor,
             })
 
             // If backend already pushed a normal (non-sticky) reminder, avoid double-notifying.
@@ -630,6 +663,7 @@ export function NotificationProvider({ children }) {
                 reminderId: reminder.reminderID,
                 startsAt: startsAt.toISOString(),
                 sticky,
+                silent,
               })
             }
             break
@@ -710,6 +744,7 @@ export function NotificationProvider({ children }) {
     setBusy(true)
     try {
       await unsubscribeDeviceForUser(userIdRef.current)
+      setPushAutoEnablePreference(userIdRef.current, false)
       setPushSubscribed(false)
       return { ok: true, message: 'Push alerts disabled for this device.' }
     } catch (err) {

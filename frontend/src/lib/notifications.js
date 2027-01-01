@@ -1,6 +1,32 @@
 import { ApiError } from '../api/client'
 import * as pushApi from '../api/push'
 
+function getPushPrefKey(userId) {
+  return `studyflow.pushAutoEnable.${userId}`
+}
+
+export function getPushAutoEnablePreference(userId) {
+  if (userId == null) {
+    return false
+  }
+  try {
+    return localStorage.getItem(getPushPrefKey(userId)) === 'true'
+  } catch {
+    return false
+  }
+}
+
+export function setPushAutoEnablePreference(userId, enabled) {
+  if (userId == null) {
+    return
+  }
+  try {
+    localStorage.setItem(getPushPrefKey(userId), enabled ? 'true' : 'false')
+  } catch {
+    // Ignore storage errors (e.g. private browsing)
+  }
+}
+
 function parseIosVersion(ua) {
   const match = ua.match(/OS (\d+)_(\d+)(?:_(\d+))?/i)
   if (!match) return null
@@ -225,6 +251,9 @@ export async function enableNotificationsForUser(userId) {
   }
 
   const { subscription } = await createAndSaveSubscription(reg, userId, vapid.publicKey)
+  if (subscription) {
+    setPushAutoEnablePreference(userId, true)
+  }
   return {
     permission: 'granted',
     subscribed: Boolean(subscription),
@@ -252,12 +281,22 @@ export async function syncExistingSubscriptionForUser(userId) {
 
     const existing = await reg?.pushManager?.getSubscription()
     if (!existing) {
+      if (getPushAutoEnablePreference(userId)) {
+        const { subscription } = await createAndSaveSubscription(reg, userId, vapid.publicKey)
+        return {
+          permission: 'granted',
+          subscribed: Boolean(subscription),
+          vapidConfigured: true,
+          endpoint: subscription?.endpoint ?? null,
+        }
+      }
       return { permission: 'granted', subscribed: false, vapidConfigured: true }
     }
 
     const payload = extractSubscriptionPayload(existing)
     try {
       await pushApi.savePushSubscription(userId, payload)
+      setPushAutoEnablePreference(userId, true)
       return { permission: 'granted', subscribed: true, vapidConfigured: true, endpoint: existing.endpoint }
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
@@ -267,6 +306,15 @@ export async function syncExistingSubscriptionForUser(userId) {
           await existing.unsubscribe()
         } catch {
           // ignore
+        }
+        if (getPushAutoEnablePreference(userId)) {
+          const { subscription } = await createAndSaveSubscription(reg, userId, vapid.publicKey)
+          return {
+            permission: 'granted',
+            subscribed: Boolean(subscription),
+            vapidConfigured: true,
+            endpoint: subscription?.endpoint ?? null,
+          }
         }
         return { permission: 'granted', subscribed: false, vapidConfigured: true }
       }
@@ -330,6 +378,7 @@ export async function showLocalNotification({
   reminderId = null,
   startsAt = null,
   sticky = false,
+  silent = false,
 }) {
   const capabilities = detectNotificationCapabilities()
   if (!capabilities.supported || window.Notification.permission !== 'granted') {
@@ -339,17 +388,21 @@ export async function showLocalNotification({
   try {
     const reg = await registerServiceWorker()
     if (!reg || typeof reg.showNotification !== 'function') return false
-    await reg.showNotification(title || 'StudyFlow Reminder', {
+    const options = {
       body: body || 'You have an upcoming scheduled block.',
       icon: '/icon-192.png',
       badge: '/icon-192.png',
       tag,
       renotify: true,
-      requireInteraction: Boolean(sticky),
-      silent: false,
-      vibrate: sticky ? [500, 200, 500, 200, 500] : [200, 100, 200],
+      requireInteraction: Boolean(sticky) && !silent,
+      silent: Boolean(silent),
       data: { url, blockId, reminderId, startsAt },
-    })
+    }
+    // Browsers throw TypeError if both `silent: true` and `vibrate` are passed together.
+    if (!silent) {
+      options.vibrate = sticky ? [500, 200, 500, 200, 500] : [200, 100, 200]
+    }
+    await reg.showNotification(title || 'StudyFlow Reminder', options)
     return true
   } catch {
     return false

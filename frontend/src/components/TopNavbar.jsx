@@ -5,14 +5,16 @@ import { useNotifications } from '../context/NotificationContext'
 import Logo from './Logo'
 import ScheduleSwitcher from './ScheduleSwitcher'
 import NewScheduleDialog from './NewScheduleDialog'
+import LogoutConfirmDialog from './LogoutConfirmDialog'
 
 // Top bar: logo, schedule switcher, "+ New Schedule", then any extra buttons passed as children
 // (the Import Schedule button goes there), notification bell, user name, and Log out.
 export default function TopNavbar({ theme = 'light', onToggleTheme, children }) {
-  const { user, logout } = useAuth()
+  const { user } = useAuth()
   const { error, clearError, reload } = useSchedules()
   const { permission, pushSubscribed, vapidConfigured, openDialog } = useNotifications()
   const [showNew, setShowNew] = useState(false)
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false)
 
   const displayName = user.fullName || user.email
   const bellTone =
@@ -99,7 +101,11 @@ export default function TopNavbar({ theme = 'light', onToggleTheme, children }) 
             </span>
             <span className="user-name">{displayName}</span>
           </span>
-          <button type="button" className="btn btn-outline btn-logout" onClick={logout}>
+          <button
+            type="button"
+            className="btn btn-outline btn-logout"
+            onClick={() => setShowLogoutConfirm(true)}
+          >
             Log out
           </button>
         </div>
@@ -120,6 +126,7 @@ export default function TopNavbar({ theme = 'light', onToggleTheme, children }) 
       )}
 
       {showNew && <NewScheduleDialog onClose={() => setShowNew(false)} />}
+      {showLogoutConfirm && <LogoutConfirmDialog onClose={() => setShowLogoutConfirm(false)} />}
     </>
   )
 }

@@ -217,6 +217,7 @@ public class WebPushService {
                 startsAt,
                 0
         );
+        payload.setUserId(userId);
         return sendToSubscriptions(subscriptions, payload);
     }
 

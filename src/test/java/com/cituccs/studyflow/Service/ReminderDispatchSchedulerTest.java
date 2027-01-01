@@ -83,6 +83,7 @@ class ReminderDispatchSchedulerTest {
         ArgumentCaptor<PushNotificationPayload> payloadCaptor = ArgumentCaptor.forClass(PushNotificationPayload.class);
         verify(webPushService).sendToSubscriptions(eq(List.of(sub)), payloadCaptor.capture());
         PushNotificationPayload payload = payloadCaptor.getValue();
+        assertEquals(7, payload.getUserId());
         assertEquals(10, payload.getReminderId());
         assertEquals(100, payload.getBlockId());
         assertEquals("CSIT321 — App Dev", payload.getTitle());
